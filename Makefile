@@ -86,6 +86,11 @@ MBEDTLS_SRCS	:= $(wildcard $(MBEDTLS_DIR)/library/*.c)
 MBEDTLS_FLAGS	:= -I$(MBEDTLS_DIR)/include -I$(CURDIR)/src/update \
 		   -DMBEDTLS_CONFIG_FILE='"bmdos_mbedtls_config.h"'
 DOSBOX_REPO	?= https://github.com/realnc/dosbox-core.git
+#
+# Our patches to DOSBox-core (patches/dosbox-core/*.patch), applied in this
+# order by every build (core-patch, below), not only by "make fetch".  From
+# upstream .82, with ours (bios-*, cpu-*, mixer-*, sblaster-*) alongside.
+DOSBOX_PATCHES	:= $(sort $(wildcard $(CURDIR)/patches/dosbox-core/*.patch))
 DOSBOX_BRANCH	?= libretro
 
 # circle-stdlib checkout.  It carries Circle itself as a submodule, plus
@@ -1663,6 +1668,7 @@ deps:
 	@printf "  %-16s %s\n" "toolchain:"   "$(if $(TOOLCHAIN_BIN),$(TOOLCHAIN_BIN),MISSING - expected in $(TOOLCHAIN_DIR)/arm-gnu-toolchain-*/bin)"
 	@printf "  %-16s %s\n" "circle-stdlib:" "$(if $(wildcard $(CIRCLE_STDLIB)/libs/circle/Config.mk),present,MISSING - run ./scripts/setup.sh)"
 	@printf "  %-16s %s\n" "dosbox-core:" "$(if $(wildcard $(DOSBOX_DIR)/src/dosbox.cpp),present,MISSING - run make fetch)"
+	@printf "  %-16s %s\n" "core patches:" "$$(if [ -d $(DOSBOX_DIR)/.git ]; then n=0; a=0; for p in $(DOSBOX_PATCHES); do n=$$((n+1)); git -C $(DOSBOX_DIR) apply --reverse --check "$$p" >/dev/null 2>&1 && a=$$((a+1)); done; echo "$$a of $$n applied"; else echo "not fetched yet"; fi)"
 	@printf "  %-16s %s\n" "build/:"      "$(if $(wildcard build),present,absent)"
 	@echo
 	@echo "  the three of them live inside this project on purpose: nothing is written"
@@ -1679,7 +1685,7 @@ version:
 	@echo "  toolchain:       $$($(if $(TOOLCHAIN_BIN),echo $(TOOLCHAIN_BIN),echo 'not in $(TOOLCHAIN_DIR)'))"
 
 help:
-	@echo "make fetch      clone DOSBox-core at the pinned revision"
+	@echo "make fetch      clone DOSBox-core at the pinned revision + apply our patches"
 	@echo "make check      verify include paths and headers (no build)"
 	@echo "make check-sources  compare our file list with DOSBox-core's (no build)"
 	@echo "make print-srcs     print the files we compile"
@@ -1753,19 +1759,30 @@ fetch:
 		git clone --quiet --depth 1 --branch $(MBEDTLS_REV) $(MBEDTLS_REPO) $(MBEDTLS_DIR); \
 	fi
 	@echo "mbedtls at $(MBEDTLS_REV) ($$(git -C $(MBEDTLS_DIR) describe --tags 2>/dev/null))"
-	@# The port's patches to dosbox-core (patches/dosbox-core/*.patch), as
-	@# setup.sh does with Circle's: a patch that applies in reverse is already
-	@# there; one that applies neither way stops the build, because building
-	@# without it would give a machine that silently lacks what it adds.
-	@for p in $(CURDIR)/patches/dosbox-core/*.patch; do \
-		[ -f "$$p" ] || continue; \
-		if git -C $(DOSBOX_DIR) apply --reverse --check "$$p" >/dev/null 2>&1; then \
-			echo "  already applied: $$(basename $$p)"; \
-		elif git -C $(DOSBOX_DIR) apply "$$p"; then \
-			echo "  applied: $$(basename $$p)"; \
-		else \
-			echo "cannot apply $$p to dosbox-core at $(DOSBOX_REV)"; exit 1; \
-		fi; \
+	@$(MAKE) --no-print-directory core-patch DOSBOX_DIR="$(DOSBOX_DIR)"
+
+# Our patches to dosbox-core, applied by every build and not only by "make
+# fetch" (upstream .82): a tree that already had third_party/dosbox-core would
+# otherwise compile the core WITHOUT a newly added patch, and nothing would say
+# so.  Idempotent: when every patch is there (each one recognised in reverse,
+# and the core's changed files are exactly the ones the patches touch) it does
+# nothing; otherwise the core goes back to the pinned revision's files and they
+# are applied again in order.  A patch that does not apply stops the build.
+.PHONY: core-patch
+core-patch:
+	@if [ ! -d "$(DOSBOX_DIR)/.git" ]; then exit 0; fi; \
+	d="$(DOSBOX_DIR)"; pats="$(DOSBOX_PATCHES)"; \
+	ours=1; for p in $$pats; do \
+		git -C $$d apply --reverse --check "$$p" >/dev/null 2>&1 || ours=0; \
+	done; \
+	want="$$(grep -h '^+++ b/' $$pats | sed 's|^+++ b/||' | sort -u)"; \
+	have="$$(git -C $$d diff --name-only | sort -u)"; \
+	if [ $$ours = 1 ] && [ "$$want" = "$$have" ]; then exit 0; fi; \
+	echo "  dosbox-core is not in the state these patches make: setting it up from the pinned revision"; \
+	git -C $$d checkout -- . || exit 1; \
+	for p in $$pats; do \
+		git -C $$d apply "$$p" || { echo "cannot apply $$p to dosbox-core at $(DOSBOX_REV)"; exit 1; }; \
+		echo "  patched dosbox-core: $$(basename $$p)"; \
 	done
 
 # Quick check that the tree we were given is the revision the port expects.
@@ -1782,6 +1799,13 @@ check-rev:
 			echo "  actual:   $$(git rev-parse HEAD)"; \
 			echo "  the stub layer and the libretro.h typedefs may need updating"; \
 		fi
+	@for p in $(DOSBOX_PATCHES); do \
+		if git -C $(DOSBOX_DIR) apply --reverse --check "$$p" >/dev/null 2>&1; then \
+			echo "  patch applied: $$(basename $$p)"; \
+		else \
+			echo "  WARNING: patch NOT applied: $$(basename $$p) - run 'make fetch'"; \
+		fi; \
+	done
 
 # "clean" belongs to Circle's Rules.mk (it removes the objects listed in
 # $(EXTRACLEAN), which is why that variable is set above).  What is missing from
@@ -1796,5 +1820,6 @@ distclean:
 # Dependency files written by -MMD.  Guarded: when the administrative goals skip
 # the includes above, $(OBJS) is empty and there is nothing to include anyway.
 ifneq ($(OBJS),)
+$(OBJS): | core-patch
 -include $(OBJS:.o=.d)
 endif

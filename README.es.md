@@ -610,6 +610,17 @@ reloj es del governor, y fijarlo le quitaría la decisión.
   y pasa al recompilador dinámico en modo protegido, que es el valor por defecto y lo
   más rápido para casi todo. `normal` fuerza el intérprete y sirve para comparar
   comportamientos.
+* **`MOUNT C /dos`, sin `-freesize`.** `DIR` muestra lo que queda libre de verdad en
+  la tarjeta, con un tope de 2 GB porque muchos instaladores de la época hacen la
+  cuenta en 32 bits con signo. Con `-freesize` o `-size` manda la línea de montaje.
+* **Imágenes de CD y disquete con `IMGMOUNT`**, con la ruta desde la raíz de la
+  tarjeta (`IMGMOUNT D /dos/ISO/JUEGO.ISO -t iso`). Copiar desde ellas, y `COPY` en
+  general, lee a bloques grandes. Mientras una orden interna (`COPY`, `IMGMOUNT`...)
+  trabaja, la máquina emulada está parada: la imagen no cambia, a los diez segundos
+  aparece "STALL" y cada llamada de más de 250 ms deja en el registro
+  "HOST: one core call took N ms". No es un fallo.
+* **Lo que se sube por la web aparece en DOS sin `RESCAN`**: en cuanto la web lleva
+  un momento sin escribir, BM-DOS vacía la caché de carpetas de DOSBox.
 
 ## Teclas
 
@@ -706,6 +717,16 @@ mientras la imagen no cambia, y eso es un fallo que merece un informe.
 segundo; `drop` son muestras de audio descartadas por segundo; `HDMI 1397/5292` es
 la cola del dispositivo de audio en frames de hardware. Las constantes son
 normales. Un `drop` que sube sin parar mientras el sonido entrecorta, no.
+
+### `gap N`, `clip N` y `LENTO`
+
+`gap` son los huecos de audio por segundo: el emulador no llegó a tiempo y la HDMI
+tocó silencio, que se oye como cortes. `clip` son las muestras por segundo en que la
+suma de los canales de DOSBox pasó del máximo; desde la versión con recorte suave
+no se cortan en seco, pero un `clip` alto es un juego que suena más fuerte de lo que
+cabe. `LENTO: menos ciclos, Ctrl+F11` aparece cuando la máquina emulada lleva tres
+segundos sin llegar a su velocidad aun sin esperar nada: baja ciclos hasta que se
+vaya, y con él los cortes del sonido.
 
 ## Cómo funciona
 

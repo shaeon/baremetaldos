@@ -448,6 +448,21 @@ usa).  Probado en el PC: lectura exacta byte a byte (32 MB, 358 lecturas
 variadas, saltos, final), guarda que rechaza con 4 MB, carga y suena.  Sin
 probar: el camino de reintento (no se puede provocar un EIO en el PC).
 
+**Upstream .82 (eee8b39, 13-nov) - TRAÍDO el 14-nov (pedido: "todo como dices").**
+Parches 0001-0003 (lectura contigua de .ISO/.IMG, COPY con búfer de 60 KB) y
+0004 (espacio libre real en C:) tal cual en patches/dosbox-core/; aplican
+limpios con los nuestros, en orden y en reverso.  core-patch en el Makefile:
+los parches se aplican en cada compilación, no sólo en fetch (idempotente;
+"make deps" y "make check-rev" dicen cuántos están).  Watchdog a 10 s y
+"HOST: one core call took N ms" a partir de 250 ms (kernel.cpp).  Espacio
+libre: bare_space.h + su prueba en storage_test; bare_storage_dos_space va en
+nuestro bare_cardfree.cpp (no su bare_freespace.cpp) con TOPE de 2 GiB
+(BareCapDosSpace: instaladores con cuentas de 32 bits con signo); sd/dosbox.conf
+"MOUNT C /dos" sin -freesize (las tarjetas ya instaladas conservan su
+dosbox.conf protegido hasta que lo cambie el usuario).  READMEs: notas en
+dosbox.conf y en el panel (gap/clip/LENTO).  Sin traer: su número de versión
+y sus READMEs completos.
+
 ## Notas técnicas
 
 - Compilar: `export PATH=$PWD/opt/arm-gnu-toolchain-15.2.rel1-x86_64-aarch64-none-elf/bin:$PATH; make -j2 RASPPI=4`.

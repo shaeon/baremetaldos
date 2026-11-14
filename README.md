@@ -607,6 +607,17 @@ away from it.
   in real mode and switches to the dynamic recompiler in protected mode, which is
   the default and the fastest for most games. `normal` forces the interpreter and
   is useful when comparing behaviour.
+* **`MOUNT C /dos`, with no `-freesize`.** `DIR` shows the card's real free space,
+  capped at 2 GB because many period installers do the sum in signed 32 bits.
+  With `-freesize` or `-size` the mount line wins.
+* **CD and floppy images with `IMGMOUNT`**, with the path from the root of the
+  card (`IMGMOUNT D /dos/ISO/GAME.ISO -t iso`). Copying from them, and `COPY` in
+  general, reads in large blocks. While a built-in command (`COPY`, `IMGMOUNT`...)
+  works, the emulated machine is stopped: the picture does not change, after ten
+  seconds "STALL" appears, and every call over 250 ms leaves "HOST: one core call
+  took N ms" in the log. It is not a failure.
+* **What is uploaded through the web shows up in DOS without `RESCAN`**: once the
+  web has been quiet for a moment, BM-DOS empties DOSBox's folder cache.
 
 ## Keys
 
@@ -703,6 +714,16 @@ changing, which is a fault worth reporting.
 `drop` is audio samples discarded per second; `HDMI 1397/5292` is the audio
 device's queue in hardware frames. Constants are normal. A `drop` that climbs
 continuously while the sound stutters is not.
+
+### `gap N`, `clip N` and `LENTO`
+
+`gap` is audio gaps per second: the emulator was late and the HDMI played
+silence, heard as cuts. `clip` is samples per second where the sum of DOSBox's
+channels went past full scale; they are rounded off rather than cut flat now, but
+a high `clip` is a game louder than the output can hold. `LENTO: menos ciclos,
+Ctrl+F11` appears when the emulated machine has been short of its own speed for
+three seconds while never waiting: lower the cycles until it goes, and the sound
+cuts go with it.
 
 ## How it works
 
