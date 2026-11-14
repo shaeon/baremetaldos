@@ -249,6 +249,24 @@ static void BootLogAdd (const char *pText)
 	}
 }
 
+// When the kernel was entered, on the same clock: it counts from the board's
+// start, so everything before this is the firmware's (and Circle's start-up).
+static u64 s_nKernelEntryMicros = 0;
+
+// For the rest of the port (bare_env.h): a step of the boot that is not the
+// kernel's own - the WiFi associating, DHCP answering, a SoundFont loaded -
+// into the boot log on the card and Circle's log, with its time.  Not on the
+// screen: these come from other tasks, and after the boot the screen is DOS's.
+void BareBootNote (const char *pText)
+{
+	if (pText == nullptr)
+	{
+		return;
+	}
+	CLogger::Get ()->Write ("boot", LogNotice, "%s", pText);
+	BootLogAdd (pText);
+}
+
 static void BootLogWrite (void)
 {
 	if (FILE *pFile = fopen ("SD:/bmdos-arranque.txt", "w"))
@@ -383,9 +401,23 @@ const char *CKernel::PickContent (void) const
 
 boolean CKernel::Initialize (void)
 {
+	s_nKernelEntryMicros = BareMicros ();
+
 	if (!CStdlibAppStdio::Initialize ())
 	{
 		return FALSE;
+	}
+
+	// The first two marks of the boot log: the kernel entered, and Circle's own
+	// start-up (USB, the card, the screen) done - before any of them, the time
+	// is the firmware's.
+	{
+		char Line[96];
+		const unsigned nEntry = static_cast<unsigned> (s_nKernelEntryMicros / 10000);
+		const unsigned nReady = static_cast<unsigned> (BareMicros () / 10000);
+		snprintf (Line, sizeof Line, "kernel: entra a los %u,%02u s; Circle (USB, tarjeta) listo a los %u,%02u s",
+			  nEntry / 100, nEntry % 100, nReady / 100, nReady % 100);
+		BootLogAdd (Line);
 	}
 
 	// --- the clock, before anything measures time -------------------------
@@ -870,8 +902,12 @@ boolean CKernel::Initialize (void)
 	// The firmware's own part, before the kernel, does not: a stopwatch from
 	// power-on for that.
 	{
+		// The clock counts from the board's start: the first number is the
+		// whole wait, the second the firmware's part of it.
 		const unsigned nMillis = static_cast<unsigned> (BareMicros () / 1000);
-		Report ("arranque: %u,%u s desde el kernel", nMillis / 1000, nMillis % 1000 / 100);
+		const unsigned nEntry = static_cast<unsigned> (s_nKernelEntryMicros / 1000);
+		Report ("arranque: %u,%02u s (el kernel empezó a los %u,%02u s)", nMillis / 1000,
+			nMillis % 1000 / 10, nEntry / 1000, nEntry % 1000 / 10);
 	}
 	BootLogWrite ();		// again when the network and the clock arrive (Run)
 
@@ -1630,13 +1666,7 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 			if (!s_bNetLogged && BareNetReady ())
 			{
 				s_bNetLogged = TRUE;
-				TBareNetInfo Info {};
-				BareNetInfo (&Info);
-				char Line[96];
-				snprintf (Line, sizeof Line, "red: conectada, %s (%s)", Info.IP,
-					  BareNetMode () == BareNetWiFi ? "WiFi" : "Ethernet");
-				BootLogAdd (Line);
-				BootLogWrite ();
+				BootLogWrite ();	// bare_net.cpp noted when and how
 			}
 		}
 

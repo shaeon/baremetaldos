@@ -655,7 +655,14 @@ void BareSysInfoSetPerformance (void)
 	// entitled to, and it makes the governor's behaviour observable - a board
 	// that starts low and climbs is a governor that can be watched, and a
 	// governor that cannot be watched is a governor that cannot be trusted.
-	const unsigned nStart = 0;
+	// The boot runs at the TOP clock.  It used to start at the lowest level,
+	// and the governor only acts once frames run - so all of the boot after
+	// this point went at 600 MHz on a Pi 4 (the board, 14-nov: "CPU: 4 núcleos
+	// ARM a 600 MHz", and 4.5 s for DOSBox's start, dosbox.conf and the
+	// SoundFont).  At the top it takes less than half, and the network's tasks
+	// get the CPU back sooner.  The governor steps down from here once DOS runs
+	// and is comfortable; only the Ahorro mode starts at the bottom.
+	const unsigned nStart = s_nPinned == 2 ? 0 : s_nLevels - 1;
 	if (!SetArmClock (s_Levels[nStart].nHz))
 	{
 		CLogger::Get ()->Write (FromSysInfo, LogWarning,
@@ -743,7 +750,7 @@ void BareSysInfoSetCLIActivity (boolean bActive)
 
 		if (bWasIdleLongEnough)
 		{
-			SetLevel (s_nLevels > 2 ? 1 : 0, "arranque del governor");
+			SetLevel (s_nLevels > 2 ? 1 : 0, "prompt de DOS");
 		}
 	}
 	else

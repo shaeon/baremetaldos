@@ -92,9 +92,27 @@ class CNetStarter : public CTask
 public:
 	void Run (void) override
 	{
+		// The steps of the connection, into the boot log on the card with
+		// their times (BareBootNote): the WiFi associated (the chip's link
+		// up: the access point accepted the password), then the address
+		// (DHCP bound).  What says where a slow connection loses its time.
+		boolean bLinkNoted = FALSE;
 		while (!s_pNet->IsRunning ())
 		{
+			if (!bLinkNoted && s_pWLAN != nullptr && s_pWLAN->IsLinkUp ())
+			{
+				bLinkNoted = TRUE;
+				BareBootNote ("red: WiFi asociada al punto de acceso");
+			}
 			CScheduler::Get ()->MsSleep (100);
+		}
+		{
+			TBareNetInfo Info {};
+			BareNetInfo (&Info);
+			char Line[96];
+			snprintf (Line, sizeof Line, "red: conectada, %s (%s%s)", Info.IP,
+				  s_Mode == BareNetWiFi ? "WiFi" : "Ethernet", s_bDHCP ? ", DHCP" : ", IP fija");
+			BareBootNote (Line);
 		}
 
 		CGlueNetworkInit (*s_pNet);

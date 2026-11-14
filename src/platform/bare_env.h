@@ -156,6 +156,12 @@ void    BareVideoBootClearBody (void);
 void    BareVideoStatusColor (unsigned nLine, const char *pText, u32 nColor);
 void    BareVideoStatusPrintColor (const char *pText, u32 nColor);
 
+/// \brief A step of the boot from outside the kernel (the WiFi associating,
+///\t   DHCP answering, a SoundFont loaded) into the boot log on the card,
+///\t   SD:/bmdos-arranque.txt, and Circle's log - with its time, not on the
+///\t   screen.  kernel.cpp.
+void    BareBootNote (const char *pText);
+
 /// \brief TRUE while the overlay is drawing (i.e. the emulator has not taken
 ///\t   the screen yet, or the watchdog has taken it back).
 boolean BareVideoStatusIsEnabled (void);
@@ -900,6 +906,9 @@ unsigned BareThreadHandBacksSinceReport (void);
 ///\t   Non-zero while DOSBox is running; frozen means the emulator is not
 ///\t   even reaching its own loop.
 unsigned BareThreadEmulatorYields (void);
+/// \brief Long work outside a frame (a SoundFont load): yield to the other
+///\t   tasks - the network above all - without it counting as a stalled core.
+void BareThreadBreathe (void);
 
 /// \brief TRUE while the emulator is between its last report and the next
 ///\t   time the scheduler gives it the CPU.

@@ -212,8 +212,7 @@ configurable), numeración de nuestras etiquetas, ficheros protegidos (5 de
 configuración + dos/ entero), sitio en el menú (Sistema), fases F1-F4.
 
 **Arranque estilo PC (usuario, 13-nov) - A y B HECHOS (commit "boot: a PC's
-boot screen..."), pendiente de probar en placa; C (acelerar) espera el
-fichero SD:/bmdos-arranque.txt del usuario.**  Recordatorio: commits SOLO a
+boot screen...", 1521951, ya en su GitHub); C en marcha (ver abajo).**  Recordatorio: commits SOLO a
 nombre de Shaeon, sin Co-Authored-By (preferencia del usuario).  Quiere: arrancar más
 rápido; en vez del logo como splash, pantalla tipo POST de BIOS con el logo
 BM-DOS en una esquina; tras la pausa de SUPR, "Iniciando BM-DOS..." como MS-DOS
@@ -229,7 +228,23 @@ MIDI por defecto: 4-10 s con un .sf2 grande -> cargarlo en segundo plano en el
 núcleo 1), CBcm4343Device::Initialize síncrono (firmware WiFi desde la SD),
 usbpowerdelay=500 en cmdline.txt, setup_wait 2 s.  WiFi: lo lento de la 0.78
 eran las esperas que giraban (arreglado en c8751c6); medir con A.
-Esperando visto bueno del usuario.
+
+**C, primera tanda (14-nov, con el bmdos-arranque.txt de 1521951) - HECHA,
+pendiente de un fichero nuevo de la placa.**  Lo medido: primera línea a
+5,08 s (incluye firmware + Circle); TODO el arranque a 600 MHz (el governor
+empezaba abajo y sólo actúa con fotogramas); red arranca 6,07; SUPR
+6,09-8,10; carga del core 8,25-12,72 (4,5 s: DOSBox + dosbox.conf +
+SoundFont); IP a 16,40 (10,3 s tras arrancar la red); NTP 18,95.  Causa
+principal del WiFi lento: la tarea del emulador no cede la CPU durante su
+carga, así que WPA/DHCP no corren esos 4,5 s.  Hecho: (1) arranque al reloj
+máximo salvo modo Ahorro (bare_sysinfo); (2) BareThreadBreathe(): la carga de
+la SoundFont cede la CPU cada bloque de 64 KB (sólo núcleo 0; switchThread
+no lo cuenta como "timeout"); (3) BareBootNote(): al fichero del arranque
+van "kernel: entra a los X s; Circle listo a los Y s", "red: WiFi asociada al
+punto de acceso", "red: conectada, IP (WiFi, DHCP)" y la línea de
+"fluidsynth: ... ready (KB en ms)".  Siguiente según el fichero nuevo: si la
+SoundFont sigue pesando, cargarla en segundo plano; si "asociada" llega
+tarde, mirar la inicialización del WLAN; usbpowerdelay y setup_wait 2 s.
 
 ### Revisión completa del proyecto (pedida por el usuario, 12-nov)
 

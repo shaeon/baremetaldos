@@ -70,6 +70,9 @@ sed 's|//.*||' "$PROJ/src/platform/bare_env.h" \
 # libretro.h, CTask de Circle, etc.).  La lista es explicita a proposito: si
 # aparece una nueva sin definir, no esta aqui y se avisa.
 cat > $OBJ/elsewhere <<'EOF'
+# The boot log on the card (kernel.cpp): bare_net and bare_midi note their
+# steps into it.
+BareBootNote
 BareCoreDeinit
 BareCoreInit
 BareCoreLoadGame
@@ -145,6 +148,7 @@ BarePushMouse
 BareTakeScreenshotRequest
 BareThreadEmulatorDriving
 BareThreadEmulatorYields
+BareThreadBreathe
 BareThreadHandBacksSinceReport
 BareThreadMicrosSinceHandBack
 # .60: these live in bare_input.cpp, which is compiled here now, but they are

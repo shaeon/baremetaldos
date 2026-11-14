@@ -493,6 +493,7 @@ public:
 		MidiNote (LogNotice, "fluidsynth: %s ready (%llu KB in %u ms%s)", Path.c_str (),
 			  nFileSize / 1024, nMs,
 			  s_nSfRetries != 0 ? (", " + std::to_string (s_nSfRetries) + " block retries").c_str () : "");
+		BareBootNote (s_MidiStatus);	// with its time, into the boot log
 		return true;
 	}
 
@@ -603,6 +604,13 @@ extern "C"
 
 	bool SfLoadBlock (TSfFile *pSf, long long nStart)
 	{
+		// A SoundFont is tens of MB read while DOSBox starts, in the
+		// emulator task, which does not yield until its first frame: one
+		// breath per 64 KB block lets the WiFi associate and DHCP answer
+		// meanwhile (the board, 14-nov: the address came 10 s after the
+		// network started, 4.5 s of it in this load).
+		BareThreadBreathe ();
+
 		pSf->nBlockStart = nStart;
 		pSf->nBlockLen = 0;
 		if (nStart >= pSf->nSize)

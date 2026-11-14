@@ -254,6 +254,9 @@ unsigned s_nCallBoundaries = 0;	// boundaries since the frame loop last asked
 // five are reported on screen and then one in three hundred, so that a repeated
 // failure does not bury the rest of the message.
 unsigned s_nIdleReports = 0;
+// Yields the emulator task took in the middle of long work outside a frame
+// (BareThreadBreathe): no report, but it ran - not a timeout.
+unsigned s_nBreaths = 0;
 
 } // namespace
 
@@ -306,6 +309,23 @@ extern "C" unsigned BareThreadEmulatorYields (void)
 	s_nEmulatorYields = 0;
 
 	return n;
+}
+
+/// \brief Long work in the emulator task that is not a frame (a SoundFont
+///\t   read 64 KB at a time while DOSBox starts): let the other tasks run -
+///\t   the WiFi, DHCP, the web server - instead of starving them for seconds.
+///\t   From any task; outside the scheduler, nothing.
+extern "C" void BareThreadBreathe (void)
+{
+	// The scheduler is core 0's: a FluidSynth read from core 1 (it loads
+	// samples on demand there, if ever) must not touch it.
+	CScheduler *pScheduler = CScheduler::Get ();
+	if (pScheduler == nullptr || BareSysInfoThisCore () != 0)
+	{
+		return;
+	}
+	++s_nBreaths;
+	pScheduler->Yield ();
 }
 
 /// \brief TRUE while the emulator is between its last report and the next
@@ -384,6 +404,7 @@ auto switchThread (const ThreadSwitchReason reason) -> ThreadSwitchReason
 		// ------------------------------------------------------------------
 		const unsigned nHandBacks = s_nHandBacks;
 		const unsigned nEmulatorYields = s_nEmulatorYields;
+		const unsigned nBreaths = s_nBreaths;
 
 		s_bHandedOver = TRUE;
 
@@ -403,7 +424,8 @@ auto switchThread (const ThreadSwitchReason reason) -> ThreadSwitchReason
 			// Done when the emulator reported (there is something for the
 			// caller to act on) or when it asked for the CPU but chose not to
 			// report - both mean it ran.
-			if (s_nHandBacks != nHandBacks || s_nEmulatorYields != nEmulatorYields)
+			if (s_nHandBacks != nHandBacks || s_nEmulatorYields != nEmulatorYields
+			    || s_nBreaths != nBreaths)
 			{
 				break;
 			}
@@ -434,6 +456,10 @@ auto switchThread (const ThreadSwitchReason reason) -> ThreadSwitchReason
 			// thrown away - and taking the display back is the watchdog's
 			// decision, not this function's: an emulator that is merely slow
 			// must not have its picture wiped once per frame.
+			if (s_nBreaths != nBreaths)
+			{
+				return ThreadSwitchReason::None;	// it ran: long work, breathing
+			}
 			s_nIdleReports++;
 			if ((s_nIdleReports <= 5 || s_nIdleReports % 300 == 0)
 			    && BareVideoStatusIsEnabled ())
