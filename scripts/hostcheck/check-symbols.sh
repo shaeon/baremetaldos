@@ -99,6 +99,7 @@ BareDiskEject
 BareDiskAvailable
 BareDiskInUse
 BareDosFileOpen
+BareDosRescan
 BareDosCurrentPsp
 BareDosForgetDevices
 BareUpdateInit
@@ -131,6 +132,7 @@ BareNetWiFiConfigured
 # The card's web server (bare_web.cpp): built for the board only, like bare_net.
 BareWebStart
 BareWebRunning
+BareWebTakeChanges
 BareCardFreeBytes
 BareCorePaused
 BareCoreRunFrame

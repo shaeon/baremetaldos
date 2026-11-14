@@ -1,0 +1,29 @@
+diff --git a/src/hardware/sblaster.cpp b/src/hardware/sblaster.cpp
+--- a/src/hardware/sblaster.cpp
++++ b/src/hardware/sblaster.cpp
+@@ -27,6 +27,7 @@
+ #include "dma.h"
+ #include "pic.h"
+ #include "hardware.h"
++#include "control.h"
+ #include "setup.h"
+ #include "support.h"
+ #include "shell.h"
+@@ -1725,6 +1726,17 @@
+ 		temp << "SET BLASTER=A" << setw(3)<< hex << sb.hw.base
+ 		     << " I" << dec << (Bitu)sb.hw.irq << " D" << (Bitu)sb.hw.dma8;
+ 		if (sb.type==SBT_16) temp << " H" << (Bitu)sb.hw.dma16;
++		// BM-DOS: a real Sound Blaster 16 says where its MPU-401 is ("P330"),
++		// and some drivers look for it there and nowhere else (Allegro 4's,
++		// for one: without the P its music falls back to FM).  Only when
++		// DOSBox installed the MPU-401 at 0x330: mpu401 is not off and there
++		// is a MIDI device behind it.
++		if (sb.type==SBT_16 && MIDI_Available()) {
++			Section_prop * midisec = static_cast<Section_prop *>(control->GetSection("midi"));
++			const char * mpu = midisec ? midisec->Get_string("mpu401") : "none";
++			if (strcasecmp(mpu,"none") && strcasecmp(mpu,"off") && strcasecmp(mpu,"false"))
++				temp << " P330";
++		}
+ 		temp << " T" << static_cast<unsigned int>(sb.type) << ends;
+ 
+ 		autoexecline.Install(temp.str());

@@ -246,6 +246,27 @@ punto de acceso", "red: conectada, IP (WiFi, DHCP)" y la línea de
 SoundFont sigue pesando, cargarla en segundo plano; si "asociada" llega
 tarde, mirar la inicialización del WLAN; usbpowerdelay y setup_wait 2 s.
 
+**Sonido, web y subidas (usuario, 14-nov) - HECHO, pendiente de probar en placa.**
+Vídeo de Deck of Time (RubenRetro, Allegro 4.2 DJGPP, música .mid): dos
+fallos.  (a) Distorsión: la música iba por FM (Allegro sólo busca el MPU en
+BLASTER "P", y DOSBox no lo ponía) y la suma recortaba en MIXER_CLIP.  En un
+PC real también suena algo saturado (lo dice el usuario): parte es del juego.
+(b) Cortes de 2-12 ms ~2/s: emulador corto de velocidad (bd64 de 70, w0%,
+cycles=fixed 24000) -> huecos de audio; en el PC real no se corta.  Hecho:
+patches/dosbox-core/sblaster-mpu-port.patch (P330 con SB16 y MPU activo),
+mixer-soft-clip.patch (MIXER_CLIP suave desde el 75 % + contador
+BARE_MixerTakeClips), panel: " clip N" (muestras/s recortadas) y "LENTO:
+menos ciclos, Ctrl+F11" tras 3 s con bd < 95 % y w < 5 %.  cycles=max NO se
+toca: el autoajuste de DOSBox (dosbox.cpp increaseticks) depende de dormir y
+de GetTicks, que en nuestro bucle cooperativo no significan lo mismo; queda
+como idea (ajustar ciclos desde el frontend con bd/w) si el usuario quiere.
+Web: caja fija de progreso abajo (fichero n de N, barra por bytes, errores;
+desaparece al acabar, o se queda con los errores y "Aceptar"), aviso al
+cerrar la página a medias, tabla adaptada a móvil (botones bajo el nombre).
+Lo subido se ve en DOS sin RESCAN: bare_web marca cambios, el bucle de
+fotogramas vacía la caché de directorios de DOSBox (BareDosRescan) tras 1,5 s
+de calma.  Pendiente de confirmar por el usuario: probar bajando ciclos.
+
 ### Revisión completa del proyecto (pedida por el usuario, 12-nov)
 
 "Ahora que funciona y estamos afinando: revísalo y ve arreglando lo que veas;

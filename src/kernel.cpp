@@ -251,6 +251,11 @@ static void BootLogAdd (const char *pText)
 
 // When the kernel was entered, on the same clock: it counts from the board's
 // start, so everything before this is the firmware's (and Circle's start-up).
+// DOSBox's mixer: samples it rounded off since the last call, because the sum
+// went past full scale (patches/dosbox-core/mixer-soft-clip.patch).  Weak, so
+// the host checks, which do not link DOSBox, build without it.
+unsigned long BARE_MixerTakeClips (void) __attribute__ ((weak));
+
 static u64 s_nKernelEntryMicros = 0;
 
 // For the rest of the port (bare_env.h): a step of the boot that is not the
@@ -1149,7 +1154,7 @@ static unsigned s_PaceMicrosPublished = 0;	// 0 until the first second is measur
 ///\t   it is called once per second from the frame loop.
 const char *BuildPanel (void)
 {
-	static char Panel[192];
+	static char Panel[256];
 
 	unsigned nArmMHz = 0;
 	unsigned nVpuMHz = 0;
@@ -1208,6 +1213,7 @@ const char *BuildPanel (void)
 	// emulated machine is running at exactly its own nominal speed; 117 % is
 	// the 70 Hz-into-60 Hz mistake; 300 % means nothing is pacing at all.
 	char Pace[40] = "";
+	bool bSlow = false;	// the emulator cannot keep up (below)
 	{
 		const unsigned nWant = s_PaceWant != 0 ? s_PaceWant : s_PaceBudgetHz;
 
@@ -1245,6 +1251,19 @@ const char *BuildPanel (void)
 				  s_PaceBounds,
 				  s_PaceDuped,
 				  s_PaceDrives != 0 ? " +" : "");
+
+			// The emulated machine cannot keep its own speed: it advanced
+			// fewer frames than its mode asks for (bd under 95 %) with the
+			// loop never waiting (w under 5 %) - running flat out and still
+			// short.  Its sound then arrives late and the HDMI plays the
+			// holes: the "gap" field, heard as cuts (Deck of Time, 14-nov:
+			// bd64 of 70 at cycles=fixed 24000).  Three seconds in a row,
+			// so that loading a level does not raise it, and then the
+			// remedy, on the panel: fewer emulated cycles.
+			static unsigned s_nShortSeconds = 0;
+			const bool bShort = s_PaceBounds * 100 < nWant * 95 && s_PaceWaited < 5;
+			s_nShortSeconds = bShort ? s_nShortSeconds + 1 : 0;
+			bSlow = s_nShortSeconds >= 3;
 		}
 		else if (s_PacePresented != 0)
 		{
@@ -1305,6 +1324,25 @@ const char *BuildPanel (void)
 	const u64 nGaps = BareAudioGaps ();
 	const unsigned nGapRate = static_cast<unsigned> (nGaps - s_nLastGaps);
 	s_nLastGaps = nGaps;
+
+	// Samples DOSBox's mixer had to round off in the last second, because
+	// the sum of its channels went past full scale (mixer-soft-clip.patch):
+	// a game whose sound is louder than the card can play.  Counted per
+	// sample, both channels; shown only when there are any.  And the remedy
+	// for a machine too slow for its cycles, after the gaps it causes.
+	char Extra[48] = "";
+	{
+		const unsigned long nClips = BARE_MixerTakeClips != nullptr ? BARE_MixerTakeClips () : 0;
+		if (nClips != 0)
+		{
+			snprintf (Extra, sizeof Extra, " clip %lu", nClips);
+		}
+		if (bSlow)
+		{
+			const size_t nUsed = strlen (Extra);
+			snprintf (Extra + nUsed, sizeof Extra - nUsed, "  LENTO: menos ciclos, Ctrl+F11");
+		}
+	}
 
 	char Midi[40] = "";
 	{
@@ -1397,11 +1435,11 @@ const char *BuildPanel (void)
 		// and did not fit 1024 - the kind of thing that only shows up on the
 		// board, hence the arithmetic written down.
 		snprintf (Panel, sizeof Panel,
-			  "%s  %s  %u MHz  %uC%s  %s%s  fr %uus  %s %u/%u  drop %u gap %u%s",
+			  "%s  %s  %u MHz  %uC%s  %s%s  fr %uus  %s %u/%u  drop %u gap %u%s%s",
 			  BareSysInfoBoardName (), Cores,
 			  nArmMHz, nCelsius, pThrottle, pGovernor, Pace,
 			  s_PaceCallMicros,
-			  BareAudioDeviceName (), nQueuedNow, nSize, s_PaceDropped, nGapRate, Midi);
+			  BareAudioDeviceName (), nQueuedNow, nSize, s_PaceDropped, nGapRate, Midi, Extra);
 	}
 	else
 	{
@@ -1691,6 +1729,26 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 					BootLogWrite ();
 					CLogger::Get ()->Write (GetKernelName (), LogNotice, "DOS clock set: %s%s", Now,
 								BareCoreSyncDosClock () ? "" : " (no bios-time-sync.patch)");
+				}
+			}
+		}
+
+		// Files put on the card from the web while DOS runs: DOSBox keeps
+		// the card's folders cached and would not see them until RESCAN.
+		// Do what RESCAN does, here between two frames, once the web has
+		// been quiet for a moment.  The web server only runs once the
+		// network is up; checked once a second.
+		{
+			static u64 s_nRescanCheckMicros = 0;
+			const u64 nNow = BareMicros ();
+			if (nNow - s_nRescanCheckMicros >= 1000000)
+			{
+				s_nRescanCheckMicros = nNow;
+				if (BareWebRunning () && BareWebTakeChanges ())
+				{
+					BareDosRescan ();
+					CLogger::Get ()->Write (GetKernelName (), LogNotice,
+								"web: card changed, DOS's folder cache emptied");
 				}
 			}
 		}

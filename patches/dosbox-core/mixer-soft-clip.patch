@@ -1,0 +1,40 @@
+diff --git a/src/hardware/mixer.cpp b/src/hardware/mixer.cpp
+--- a/src/hardware/mixer.cpp
++++ b/src/hardware/mixer.cpp
+@@ -75,12 +75,31 @@
+ #endif
+ 
+ 
++// BM-DOS: the sum of every channel, rounded off above 75 % of full scale
++// instead of cut flat at it.  A game whose music already reaches full scale
++// (Allegro's FM with every voice at the top, say) overshoots it in the sum,
++// and a hard clip turns each overshoot into a corner - the harsh, "saturated"
++// sound.  The curve is t / (1 + t) past the knee: slope 1 at the join, never
++// above full scale.  The samples that would have been clipped are counted,
++// for the frontend's status panel (BARE_MixerTakeClips).
++static unsigned long bare_mixer_clips = 0;
++
++unsigned long BARE_MixerTakeClips(void) {
++	const unsigned long n = bare_mixer_clips;
++	bare_mixer_clips = 0;
++	return n;
++}
++
+ static INLINE Bit16s MIXER_CLIP(Bits SAMP) {
+-	if (SAMP < MAX_AUDIO) {
+-		if (SAMP > MIN_AUDIO)
+-			return SAMP;
+-		else return MIN_AUDIO;
+-	} else return MAX_AUDIO;
++	const Bits knee = (MAX_AUDIO * 3) / 4;
++	if (SAMP <= knee && SAMP >= -knee)
++		return (Bit16s)SAMP;
++	if (SAMP > MAX_AUDIO || SAMP < MIN_AUDIO)
++		bare_mixer_clips++;
++	const float room = (float)(MAX_AUDIO - knee);
++	const float t = ((float)(SAMP < 0 ? -SAMP : SAMP) - (float)knee) / room;
++	const float y = (float)knee + room * (t / (1.0f + t));
++	return (Bit16s)(SAMP < 0 ? -y : y);
+ }
+ 
+ static struct {

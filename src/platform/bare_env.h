@@ -454,6 +454,11 @@ unsigned BareDosCurrentPsp (void);
 ///\t   ten slots ran out after a restart or two (bare_dosfiles.cpp).
 void    BareDosForgetDevices (void);
 
+/// \brief What DOS's RESCAN does: forget every drive's cached folder listing,
+///\t   so that files written to the card by someone else (the web server)
+///\t   appear in DOS.  From the frame loop, between two frames.
+void    BareDosRescan (void);
+
 // ---------------------------------------------------------------------------
 // The updater (bare_update.cpp; the pieces in src/update/, from ZXMetalCircle)
 // ---------------------------------------------------------------------------
@@ -612,6 +617,12 @@ boolean BareWebStart (const char *pPassword, unsigned nPort);
 
 /// \brief Listening.
 boolean BareWebRunning (void);
+
+/// \brief TRUE once after something on the card was changed from the web (a
+///\t   file put, a folder made, deleted, renamed or moved) and the web has
+///\t   been quiet for 1.5 s: the frame loop then empties DOS's cache of the
+///\t   card's folders (BareDosRescan), so DOS sees it without RESCAN.
+boolean BareWebTakeChanges (void);
 
 /// \brief Free space on the SD card, in bytes; 0 if FatFs cannot tell
 ///\t   (bare_cardfree.cpp).

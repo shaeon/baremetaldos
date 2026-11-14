@@ -116,6 +116,17 @@ unsigned BareDosCurrentPsp (void)
 // running destructors of a machine that no longer exists.
 // (Devices[] is declared in dos_inc.h.)
 
+void BareDosRescan (void)
+{
+	for (unsigned i = 0; i < DOS_DRIVES; i++)
+	{
+		if (Drives[i] != nullptr)
+		{
+			Drives[i]->EmptyCache ();
+		}
+	}
+}
+
 void BareDosForgetDevices (void)
 {
 	for (unsigned i = 0; i < DOS_DEVICES; i++)

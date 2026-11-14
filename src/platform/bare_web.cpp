@@ -180,6 +180,20 @@ std::string FreeSpace (void)
 	return nFree == 0 ? std::string ("?") : bareweb::HumanSize (nFree);
 }
 
+// Something on the card changed from here (a file put, a folder made, deleted,
+// renamed or moved), and when.  DOSBox keeps the card's folders cached, so DOS
+// would not see it until RESCAN: the frame loop asks BareWebTakeChanges() and
+// empties that cache itself, once the web has been quiet for a moment - one
+// rescan at the end of a folder upload, not one per file.
+bool s_bChanged = false;
+u64 s_nChangedMicros = 0;
+
+void Changed (void)
+{
+	s_bChanged = true;
+	s_nChangedMicros = BareMicros ();
+}
+
 // --- the page ---------------------------------------------------------------------
 
 std::string Page (const std::string &Dir)
@@ -200,7 +214,29 @@ std::string Page (const std::string &Dir)
 	     ".btn{display:inline-block;cursor:pointer;font:inherit;padding:.3em .8em;"
 	     "border:1px solid #55ffff;background:#0000aa;color:#fff}"
 	     "#drop{flex:1;min-width:16em;border:2px dashed #55ffff;padding:.6em;text-align:center}"
-	     "#drop.on{background:#0000ff}#log{white-space:pre-wrap;font-family:monospace}"
+	     "#drop.on{background:#0000ff}"
+	     // The upload box: fixed at the bottom of the window, the same size
+	     // from the first file to the last (the page under it does not move),
+	     // gone when the upload ends - or left with the failures and a button.
+	     // The shadow covers the page meanwhile: nothing to click by mistake.
+	     "#up{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);box-sizing:border-box;"
+	     "width:min(32em,calc(100% - 2em));background:#000080;border:2px solid #55ffff;padding:.8em 1em;"
+	     "box-shadow:0 0 0 100vmax rgba(0,0,0,.45)}"
+	     "#upt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+	     "#upn{font-size:.85em;color:#aaa}"
+	     ".pb{height:1em;background:#333;margin:.5em 0;border:1px solid #55ffff}"
+	     ".pb i{display:block;height:100%;width:0;background:#55ffff}"
+	     "#upe{max-height:8em;overflow:auto;font-family:monospace;font-size:.85em;color:#ff5555;white-space:pre-wrap}"
+	     // Phones: the three buttons of a row go under its name instead of
+	     // pushing the table wider than the screen, and the drop zone (no
+	     // dragging on a touch screen) leaves the bar.
+	     "@media (max-width:40em){main{padding:.6em}table,tbody{display:block}"
+	     "tr{display:grid;grid-template-columns:1fr auto}td,th{padding:.3em .4em}"
+	     "th:last-child,tr:not(.f) td:last-child{display:none}"
+	     "tr.f td{border-bottom:0}tr.f td:first-child{word-break:break-all}"
+	     "tr.f td:last-child{grid-column:1/3;padding-top:0;border-bottom:2px solid #666;white-space:normal!important}"
+	     "tr.f td:last-child button{margin:.15em .3em .15em 0;padding:.25em .6em}}"
+	     "@media (hover:none){#drop{display:none}}"
 	     "</style></head><body><header>BM-DOS &mdash; tarjeta SD"
 	     "<span style='float:right;font-weight:normal'>libre: " + FreeSpace () + "</span>"
 	     "</header><main>";
@@ -228,7 +264,10 @@ std::string Page (const std::string &Dir)
 	     "<label class=btn>Subir carpeta<input type=file id=dirs webkitdirectory multiple hidden></label>"
 	     "<button class=btn onclick=mkdir()>Nueva carpeta</button>"
 	     "<div id=drop>o arrastra aquí ficheros o carpetas para subirlos a <b>" + HtmlEscape (Dir) + "</b></div>"
-	     "</div><div id=log></div>";
+	     "</div>"
+	     "<div id=up hidden><div id=upt></div><div class=pb><i id=upb></i></div>"
+	     "<div id=upn></div><div id=upe></div>"
+	     "<p id=upk hidden><button class=btn onclick=location.reload()>Aceptar</button></p></div>";
 
 	H += "<table><tr><th>Nombre</th><th class=n>Tamaño</th><th></th></tr>";
 	if (Dir != "/")
@@ -238,7 +277,7 @@ std::string Page (const std::string &Dir)
 	for (const TEntry &E : List (Dir))
 	{
 		const std::string Path = Dir == "/" ? "/" + E.Name : Dir + "/" + E.Name;
-		H += "<tr><td>";
+		H += "<tr class=f><td>";
 		if (E.bFolder)
 			H += "<a href='/?dir=" + UrlEncode (Path) + "'>[" + HtmlEscape (E.Name) + "]</a>";
 		else
@@ -252,18 +291,32 @@ std::string Page (const std::string &Dir)
 	}
 	H += "</table>";
 
-	H += "<p><small>Si DOS está en marcha, escribe <b>RESCAN</b> para que vea lo que subas. "
+	H += "<p><small>DOS ve lo que subas en cuanto termina la subida (si un programa ya tenía "
+	     "la carpeta en pantalla, puede hacer falta volver a entrar en ella). "
 	     "No cortes la corriente mientras se sube algo.</small></p>";
 
 	H += "<script>const DIR=" + std::string ("'") + JsString (Dir) + "';"
-	     "const log=t=>document.getElementById('log').textContent+=t+'\\n';"
+	     "const $=i=>document.getElementById(i);"
 	     "function enc(p){return encodeURIComponent(p).replace(/%2F/g,'/')}"
-	     "async function put(file,rel){const p=(DIR=='/'?'':DIR)+'/'+rel;"
-	     "await new Promise((ok,ko)=>{const x=new XMLHttpRequest();x.open('PUT','/put?path='+enc(p));"
-	     "x.upload.onprogress=e=>{document.title=rel+' '+Math.round(100*e.loaded/e.total)+'%'};"
-	     "x.onload=()=>{log((x.status==200?'ok    ':'ERROR ')+rel);ok()};x.onerror=()=>{log('ERROR '+rel);ok()};"
-	     "x.send(file)})}"
-	     "async function upload(list){for(const [f,rel] of list)await put(f,rel);location.reload()}"
+	     "function size(n){return n<1048576?(n/1024).toFixed(0)+' KB':(n/1048576).toFixed(1)+' MB'}"
+	     "function put(file,rel,prog){const p=(DIR=='/'?'':DIR)+'/'+rel;"
+	     "return new Promise(ok=>{const x=new XMLHttpRequest();x.open('PUT','/put?path='+enc(p));"
+	     "x.upload.onprogress=e=>prog(e.loaded);"
+	     "x.onload=()=>ok(x.status==200);x.onerror=()=>ok(false);x.send(file)})}"
+	     "let busy=false;window.onbeforeunload=e=>{if(busy){e.preventDefault();return ''}};"
+	     "async function upload(list){if(!list.length)return;"
+	     "const tot=list.reduce((a,[f])=>a+f.size,0)||1;let done=0,n=0,bad=0;"
+	     "busy=true;$('up').hidden=false;$('upe').textContent='';"
+	     "const show=(rel,l)=>{const pc=100*(done+l)/tot;$('upb').style.width=pc.toFixed(1)+'%';"
+	     "$('upt').textContent='Subiendo '+n+' de '+list.length+': '+rel;"
+	     "$('upn').textContent=size(done+l)+' de '+size(tot)+' ('+Math.floor(pc)+' %)'+(bad?', '+bad+' con error':'');"
+	     "document.title=Math.floor(pc)+'% - BM-DOS'};"
+	     "for(const [f,rel] of list){n++;show(rel,0);"
+	     "if(!await put(f,rel,l=>show(rel,l))){bad++;$('upe').textContent+='ERROR '+rel+'\\n'}"
+	     "done+=f.size;show(rel,0)}"
+	     "busy=false;if(!bad){location.reload();return}"
+	     "$('upt').textContent=(list.length-bad)+' de '+list.length+' subidos; '+(bad==1?'1 no se pudo subir:':bad+' no se pudieron subir:');"
+	     "$('upk').hidden=false}"
 	     "document.getElementById('files').onchange=e=>upload([...e.target.files].map(f=>[f,f.name]));"
 	     "document.getElementById('dirs').onchange=e=>upload([...e.target.files].map(f=>[f,f.webkitRelativePath]));"
 	     "const d=document.getElementById('drop');"
@@ -452,6 +505,7 @@ void Handle (CSocket *pSocket)
 	else if (R.Method == "PUT" && R.Path == "/put" && Path != "/")
 	{
 		const bool bOk = ReceiveFile (pSocket, Path, Body, nLength);
+		Changed ();
 		CLogger::Get ()->Write (FromWeb, bOk ? LogNotice : LogWarning, "PUT %s: %s", Path.c_str (),
 					bOk ? "ok" : "failed");
 		Respond (pSocket, bOk ? "200 OK" : "500 Internal Server Error", "text/plain; charset=utf-8",
@@ -520,6 +574,7 @@ void Handle (CSocket *pSocket)
 		}
 		// FatFs's f_rename moves too, within the card.
 		const bool bOk = rename (Card (Path).c_str (), Card (To).c_str ()) == 0;
+		Changed ();
 		CLogger::Get ()->Write (FromWeb, LogNotice, "%s %s -> %s: %s", R.Path.c_str () + 1,
 					Path.c_str (), To.c_str (), bOk ? "ok" : "failed");
 		Respond (pSocket, bOk ? "200 OK" : "500 Internal Server Error", "text/plain; charset=utf-8",
@@ -534,6 +589,7 @@ void Handle (CSocket *pSocket)
 			return;
 		}
 		const bool bOk = MakeFolders (Path);
+		Changed ();
 		Respond (pSocket, bOk ? "200 OK" : "500 Internal Server Error", "text/plain; charset=utf-8",
 			 bOk ? "ok" : "No se pudo crear " + Path);
 	}
@@ -545,6 +601,7 @@ void Handle (CSocket *pSocket)
 			return;
 		}
 		const bool bOk = RemoveTree (Path);
+		Changed ();
 		CLogger::Get ()->Write (FromWeb, LogNotice, "delete %s: %s", Path.c_str (), bOk ? "ok" : "failed");
 		Respond (pSocket, bOk ? "200 OK" : "500 Internal Server Error", "text/plain; charset=utf-8",
 			 bOk ? "ok" : "No se pudo borrar " + Path);
@@ -609,4 +666,16 @@ boolean BareWebStart (const char *pPassword, unsigned nPort)
 boolean BareWebRunning (void)
 {
 	return s_bRunning ? TRUE : FALSE;
+}
+
+boolean BareWebTakeChanges (void)
+{
+	// 1.5 s without another change: between the files of one upload the
+	// browser takes far less, so a folder of a thousand files is one rescan.
+	if (!s_bChanged || BareMicros () - s_nChangedMicros < 1500000)
+	{
+		return FALSE;
+	}
+	s_bChanged = false;
+	return TRUE;
 }
