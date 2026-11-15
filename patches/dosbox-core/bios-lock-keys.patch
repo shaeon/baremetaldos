@@ -1,0 +1,17 @@
+diff --git a/src/ints/bios_keyboard.cpp b/src/ints/bios_keyboard.cpp
+--- a/src/ints/bios_keyboard.cpp
++++ b/src/ints/bios_keyboard.cpp
+@@ -30,7 +30,12 @@
+ /* SDL by default treats numlock and scrolllock different from all other keys.
+  * In recent versions this can disabled by a environment variable which we set in sdlmain.cpp
+  * Define the following if this is the case */
+-#if SDL_VERSION_ATLEAST(1, 2, 14)
++/* BM-DOS: and when the keys come from a real keyboard through libretro, as on the
++ * bare-metal port: Caps Lock and Num Lock arrive as a press and a release each
++ * time, like any other key.  Without this the core took the press as "on" and
++ * the release as "off" (the old SDL hack below), so Caps Lock only held while
++ * the key was down: the LED lit (that is the port's) and DOS typed lower case. */
++#if SDL_VERSION_ATLEAST(1, 2, 14) || defined(__LIBRETRO__)
+ #define CAN_USE_LOCK 1
+ /* For lower versions of SDL we also use a slight hack to get the startup states of numclock and capslock right.
+  * The proper way is in the mapper, but the repeating key is an unwanted side effect for lower versions of SDL */

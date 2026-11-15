@@ -354,14 +354,68 @@ cuentas salen del metrónomo  [x] pruebas PC  [x] compilar  [x] commit + bundle 
       por fotograma).
 - [ ] R8. CI, make-sd, parches, README.
 
-## Pendiente
+## Pendiente (lista rehecha el 15-nov; sustituye a la numeración anterior)
 
-- Previstos en el menú: asignar botones del mando, lanzador de juegos,
-  corrección de aspecto, panel de estado, actualizar desde GitHub.
-- Arreglo del Makefile con GNU Make 4.3 (PATH en `$(shell)`).
-- Probar en placa todo lo del menú y la red (el usuario aún no lo ha probado),
-  y el reinicio de DOS (ver la fila de Ctrl+Alt+Supr).
-- Llevar el trabajo a Miguel Ángel (mmoroca) como PR.
+Por probar en la placa (entregado):
+1. Arranque y WiFi: un bmdos-arranque.txt nuevo (c302118: reloj al máximo,
+   la red respira durante la SoundFont, pasos de la conexión con tiempo).
+2. Sonido: Deck of Time con P330 (barra "gm" con bytes), "clip", "LENTO" y
+   bajar ciclos con Ctrl+F11 (2e094a0).
+3. Web: caja fija de subida, móvil, lo subido visible en DOS sin RESCAN.
+4. Lo de Miguel Ángel (.82): copias desde ISO/IMG, espacio libre real (quitar
+   -freesize del dosbox.conf de la tarjeta), watchdog a 10 s.
+5. Bloq Mayús y Bloq Num (bios-lock-keys.patch).
+6. Mandos: stick izquierdo, botones, Start/Select, dos mandos, menú Entrada.
+7. Menú en general y reinicio de DOS con Ctrl+Alt+Supr (pendiente de antes).
+
+Esperando respuesta del usuario:
+8. Test de rendimiento "486 / 386 / Pentium": ¿sólo AdLib o también Sound
+   Blaster digital?  Diseño propuesto, sin empezar.
+9. Teclado "lento": qué síntoma, con un kernel >= 0.80.
+10. Saturación MIDI en DOOM: una grabación (va por FluidSynth, no por el
+    mezclador de DOSBox: el recorte suave no le afecta).
+
+Por hacer / propuesto:
+11. Actualizador F4: etiquetar y publicar v0.80, probar la actualización a v0.81.
+12. Ajuste automático de ciclos desde el frontend (con bd/w, lo que ya usa
+    "LENTO"), en lugar de cycles=max.
+13. SoundFont en segundo plano / inicialización del WLAN (según el punto 1).
+14. Governor: margen de temperatura (A4).
+15. -O3 / LTO en DOSBox-core (medir).
+16. Ajustes de DOSBox en el menú: oplemu, frecuencia del mezclador, volúmenes
+    del MIXER (FM, SB, GUS).
+17. OPL / sonido en el núcleo 3 (sólo si el perfilador lo justifica).
+18. Repetición del teclado configurable (retardo y velocidad).
+19. Página de configuración por la web (y la contraseña ahí).
+20. Menú: lanzador de juegos, corrección de aspecto.
+21. Mandos: asignar botones "pulsándolos" (aprender) en vez de elegir de la lista.
+22. Arranque desde USB / EEPROM.
+23. R8: CI, make-sd, README.
+24. Makefile con GNU Make 4.3 (PATH en $(shell)).
+25. PR a Miguel Ángel con lo que le sirva.
+Futuro, proyecto aparte: el mismo frontend con DOSBox Pure.
+
+**Bloq Mayús (usuario, 15-nov) - HECHO.**  El LED se encendía (es nuestro) y
+DOS escribía en minúsculas: en bios_keyboard.cpp CAN_USE_LOCK sólo se define
+con SDL >= 1.2.14 y el SDL falso de libretro dice 0, así que el core usaba el
+truco viejo de SDL (pulsar = activado, soltar = desactivado): Bloq Mayús y Bloq
+Num sólo duraban mientras se tenía la tecla.  patches/dosbox-core/
+bios-lock-keys.patch lo define también con __LIBRETRO__.
+
+**Mandos (usuario, 15-nov: "seguir con la configuración de los joysticks") -
+HECHO.**  Encontrado: (a) el port anunciaba el mando como "Gamepad" del core,
+que pone la cruceta como joystick y el STICK IZQUIERDO EN NADA; ahora es el
+"Joystick" del core (RETRO_DEVICE_SUBCLASS(ANALOG,1)) y la cruceta se pliega en
+el stick (pad_map.h); (b) Circle llama B al botón de la DERECHA (nombres de
+Xbox) y era el botón 1 de DOS; ahora A (abajo) es el 1; (c) el core reescribe
+joysticktype él mismo (2axis/4axis), así que FCS/CH del menú nunca llegaban;
+(d) un solo estado para todos los mandos.  Hecho: pad_map.h (+ prueba
+check-padmap), boot.conf joystick / joy_button1..4 / joy_start / joy_select,
+menú Entrada con esas opciones (se aplican al momento: botones en el
+siguiente sondeo, tipo y teclas re-anunciando los puertos entre fotogramas),
+dos mandos = dos joysticks (bare_portorder Ports = 2), opciones del core
+contestadas por el frontend (joystick_force_2axis, padN_map_start/_select,
+vkbd_enabled=false).
 
 ## Entrega con parches (desde el 12-nov, a petición del usuario)
 

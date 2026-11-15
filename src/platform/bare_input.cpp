@@ -32,6 +32,7 @@
 //
 #include "bare_env.h"
 #include "key_report.h"
+#include "pad_map.h"
 
 #include "libretro.h"
 
@@ -345,19 +346,14 @@ void MouseStatusHandler (unsigned nButtons, int nDisplacementX, int nDisplacemen
 // hat in 0..7 plus 8 for "released" (DS4: 0x08 is released, 0..7 clockwise
 // from North), and a button bitmask of TGamePadButton values.
 //
-// The mapping is a **two-axis, two-button DOS joystick**, because that is what
-// effectively every DOS game reads:
-//
-//   left stick / d-pad   -> axes 0 and 1 (X, Y)
-//   B (bottom)           -> DOS button 1      (libretro RETRO_DEVICE_ID_JOYPAD_B)
-//   A (right)            -> DOS button 2      (libretro RETRO_DEVICE_ID_JOYPAD_A)
-//   right stick          -> axes 2 and 3, for the 4-axis games that exist
-//   Y / X                -> buttons 3 and 4   (libretro Y and X)
-//
-// Which libretro bit goes where is not this file's decision: dosbox-core maps
-// RETRO_DEVICE_ID_JOYPAD_B to "DOS Button 1" and _A to "Button 2" (see
-// libretro_input.cpp, make2ButtonsDescArray).  So the pad's bottom face button
-// ends up as button 1, which is what a player expects.
+// What each button is to DOS is pad_map.h's (15-nov): by default the bottom
+// face button (A / Cross) is DOS button 1, the right one (B / Circle) button 2,
+// then left and top for 3 and 4; the left stick and the d-pad are the stick,
+// the right stick the second pair of axes; Start and Select are Intro and Esc.
+// boot.conf (joystick, joy_button1..4, joy_start, joy_select) and the setup
+// menu (Entrada) change it.  Until then this comment said "B (bottom)" and the
+// code put Circle's B - which is the RIGHT button, Circle names them as an
+// Xbox pad does - on DOS button 1.
 constexpr unsigned MaxPads = 2;		// DOSBox's game port has two
 
 CUSBGamePadDevice *s_pPads[MaxPads] = {};
@@ -367,9 +363,41 @@ unsigned s_nPads = 0;
 // axes rather than as a pointer to Circle's struct: the status handler runs
 // from the USB task, and reading a struct that another task is rewriting is
 // exactly the kind of shared state this port avoids everywhere else.
-u32 s_nPadButtons = 0;		// RETRO_DEVICE_ID_JOYPAD_* bits
-int s_nPadAxis[4] = {};		// -32768..32767, in order X, Y, X2, Y2
-unsigned s_nPadLastInput = 0;	// for the one-time "this pad works" log
+// Per pad, in the order they were found (pad 0 is the first DOS joystick, pad
+// 1 the second): Circle's button mask as it came, and the sticks already in
+// libretro's units.  The mapping to DOS (pad_map.h) is applied when the core
+// reads them, so a change in the menu takes effect at once.  Fifteen
+// November: until then there was ONE state for every pad, so two pads were
+// one joystick with both people's hands on it.
+u32 s_nPadCircle[MaxPads] = {};
+int s_nPadAxis[MaxPads][4] = {};	// -32768..32767, in order X, Y, X2, Y2
+unsigned s_nPadDevice[MaxPads] = {};	// Circle's number for it, minus one
+unsigned s_nPadLastInput = 0;		// for the one-time "this pad works" log
+
+barepad::TConfig s_PadConfig = barepad::Defaults ();
+unsigned s_nPadConfigGeneration = 0;	// bumped when the core must re-read it
+
+// pad_map.h writes Circle's and libretro's numbers down to stay free of both;
+// here is where they are checked against the real headers.
+static_assert (barepad::CircleA == GamePadButtonA && barepad::CircleB == GamePadButtonB
+	       && barepad::CircleX == GamePadButtonX && barepad::CircleY == GamePadButtonY
+	       && barepad::CircleLB == GamePadButtonLB && barepad::CircleRB == GamePadButtonRB
+	       && barepad::CircleLT == GamePadButtonLT && barepad::CircleRT == GamePadButtonRT
+	       && barepad::CircleL3 == GamePadButtonL3 && barepad::CircleR3 == GamePadButtonR3
+	       && barepad::CircleStart == GamePadButtonStart
+	       && barepad::CircleSelect == GamePadButtonSelect
+	       && barepad::CircleUp == GamePadButtonUp && barepad::CircleDown == GamePadButtonDown
+	       && barepad::CircleLeft == GamePadButtonLeft
+	       && barepad::CircleRight == GamePadButtonRight,
+	       "Circle's TGamePadButton bits changed: update pad_map.h");
+static_assert (barepad::RetroB == RETRO_DEVICE_ID_JOYPAD_B && barepad::RetroA == RETRO_DEVICE_ID_JOYPAD_A
+	       && barepad::RetroY == RETRO_DEVICE_ID_JOYPAD_Y && barepad::RetroX == RETRO_DEVICE_ID_JOYPAD_X
+	       && barepad::RetroL == RETRO_DEVICE_ID_JOYPAD_L && barepad::RetroR == RETRO_DEVICE_ID_JOYPAD_R
+	       && barepad::RetroL2 == RETRO_DEVICE_ID_JOYPAD_L2 && barepad::RetroR2 == RETRO_DEVICE_ID_JOYPAD_R2
+	       && barepad::RetroL3 == RETRO_DEVICE_ID_JOYPAD_L3 && barepad::RetroR3 == RETRO_DEVICE_ID_JOYPAD_R3
+	       && barepad::RetroStart == RETRO_DEVICE_ID_JOYPAD_START
+	       && barepad::RetroSelect == RETRO_DEVICE_ID_JOYPAD_SELECT,
+	       "libretro's RETRO_DEVICE_ID_JOYPAD_* changed: update pad_map.h");
 
 /// \brief Read one Circle gamepad axis, scaled to libretro units.
 int PadAxisValue (const TGamePadState *pState, unsigned nIndex)
@@ -423,106 +451,53 @@ int PadAxisValue (const TGamePadState *pState, unsigned nIndex)
 
 void GamePadStatusHandler (unsigned nDeviceIndex, const TGamePadState *pState)
 {
-	(void) nDeviceIndex;
-
 	if (pState == nullptr)
 	{
 		return;
 	}
 
-	u32 nButtons = 0;
-
-	// The two face buttons that are "DOS button 1 and 2".  Both the digital
-	// button mask and the analog button axes are consulted: a pad with
-	// analogue triggers reports them as axes and not as buttons, and a pad
-	// with plain buttons reports them in the mask.  Either way the emulated
-	// joystick sees a button.
-	const u32 nDigital = pState->buttons;
-	if (nDigital & GamePadButtonB)
+	// Which of our pads this is: Circle passes its own number for the device
+	// (upadN gives N-1), the one ScanGamepads() noted for it.
+	unsigned nSlot = MaxPads;
+	for (unsigned i = 0; i < s_nPads; i++)
 	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_B;
+		if (s_nPadDevice[i] == nDeviceIndex)
+		{
+			nSlot = i;
+		}
 	}
-	if (nDigital & GamePadButtonA)
+	if (nSlot >= MaxPads)
 	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_A;
-	}
-	if (nDigital & GamePadButtonY)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_Y;
-	}
-	if (nDigital & GamePadButtonX)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_X;
-	}
-	if (nDigital & GamePadButtonLB)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_L;
-	}
-	if (nDigital & GamePadButtonRB)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_R;
-	}
-	if (nDigital & GamePadButtonStart)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_START;
-	}
-	if (nDigital & GamePadButtonSelect)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_SELECT;
+		return;		// a pad we did not take (a third one)
 	}
 
-	// The d-pad, as the *same* axes as the left stick.  Many DOS games read
-	// the joystick as a set of four switches and are much happier with a
-	// digital full-deflection value than with an analogue ramp; and a pad
-	// whose stick is drifting is still playable with the d-pad.
-	if (nDigital & GamePadButtonUp)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_UP;
-	}
-	if (nDigital & GamePadButtonDown)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_DOWN;
-	}
-	if (nDigital & GamePadButtonLeft)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_LEFT;
-	}
-	if (nDigital & GamePadButtonRight)
-	{
-		nButtons |= 1u << RETRO_DEVICE_ID_JOYPAD_RIGHT;
-	}
-
-#if 0
-	// Not enabled: the hat is kept as the digital buttons above, and Circle's
-	// DS4 driver already folds the hat into m_State.buttons (see
-	// usbgamepadps4.cpp, hat2buttons).  A pad that only reports hats - which
-	// some do - would need this; it is written down rather than guessed at.
-	if (pState->nhats > 0)
-	{
-	}
-#endif
-
-	s_nPadButtons = nButtons;
+	// The buttons as they came, d-pad included: what each one is to DOS is
+	// pad_map.h's business, when the core asks (BareJoypadBits).  Circle's DS4
+	// driver already folds the hat into these bits (usbgamepadps4.cpp); a pad
+	// that only reports a hat would need it decoded here, which no pad tried
+	// so far has needed.
+	s_nPadCircle[nSlot] = pState->buttons;
 
 	// Axes: left stick first, then right.  Frame of reference is already
 	// what libretro expects (X right, Y down), because that is the sign the
 	// pads report.
-	s_nPadAxis[0] = PadAxisValue (pState, GamePadAxisLeftX);
-	s_nPadAxis[1] = PadAxisValue (pState, GamePadAxisLeftY);
-	s_nPadAxis[2] = PadAxisValue (pState, GamePadAxisRightX);
-	s_nPadAxis[3] = PadAxisValue (pState, GamePadAxisRightY);
+	s_nPadAxis[nSlot][0] = PadAxisValue (pState, GamePadAxisLeftX);
+	s_nPadAxis[nSlot][1] = PadAxisValue (pState, GamePadAxisLeftY);
+	s_nPadAxis[nSlot][2] = PadAxisValue (pState, GamePadAxisRightX);
+	s_nPadAxis[nSlot][3] = PadAxisValue (pState, GamePadAxisRightY);
 
 	// One line, the first time anything at all is pressed or moved.  This is
 	// the check that separates "the pad is attached" from "the pad is
 	// attached and its reports are arriving", and it costs nothing after the
 	// first event.
-	if (s_nPadLastInput == 0 && (nButtons != 0 || s_nPadAxis[0] != 0
-				     || s_nPadAxis[1] != 0))
+	if (s_nPadLastInput == 0 && (pState->buttons != 0 || s_nPadAxis[nSlot][0] != 0
+				     || s_nPadAxis[nSlot][1] != 0))
 	{
 		s_nPadLastInput = 1;
 		CLogger::Get ()->Write (FromInput, LogNotice,
-					"gamepad: input received (buttons 0x%X, axis %d %d)",
-					nButtons, s_nPadAxis[0], s_nPadAxis[1]);
+					"gamepad %u: input received (buttons 0x%X, axis %d %d)",
+					nSlot + 1, pState->buttons, s_nPadAxis[nSlot][0],
+					s_nPadAxis[nSlot][1]);
 	}
 }
 
@@ -555,6 +530,7 @@ void ScanGamepads (void)
 			continue;
 		}
 
+		s_nPadDevice[s_nPads] = nIndex - 1;	// what the status handler gets
 		s_pPads[s_nPads++] = pPad;
 		pPad->RegisterStatusHandler (GamePadStatusHandler);
 
@@ -817,67 +793,89 @@ unsigned BareInputGamepads (void)
 	return s_nPads;
 }
 
-extern "C" u32 BareJoypadBits (void)
+extern "C" u32 BareJoypadBits (unsigned nPort)
 {
-	u32 nBits = s_nPadButtons;
-
-	// The d-pad does double duty: the digital directions *and* full deflection
-	// on the left stick.  Done here rather than in the status handler so that
-	// it is one place and so that a pad which only sends the hat still drives
-	// the axes.  Full deflection is 32767, which is what a DOS joystick reads
-	// as "all the way over".
-	if (s_nPadAxis[0] == 0 && s_nPadAxis[1] == 0)
+	if (nPort >= s_nPads)
 	{
-		if (nBits & (1u << RETRO_DEVICE_ID_JOYPAD_LEFT))
-		{
-			s_nPadAxis[0] = -32768;
-		}
-		else if (nBits & (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT))
-		{
-			s_nPadAxis[0] = 32767;
-		}
-
-		if (nBits & (1u << RETRO_DEVICE_ID_JOYPAD_UP))
-		{
-			s_nPadAxis[1] = -32768;
-		}
-		else if (nBits & (1u << RETRO_DEVICE_ID_JOYPAD_DOWN))
-		{
-			s_nPadAxis[1] = 32767;
-		}
+		return 0;
 	}
-
-	return nBits;
+	return barepad::RetroBits (s_nPadCircle[nPort], s_PadConfig);
 }
 
-extern "C" s16 BareJoypadAxis (unsigned nIndex, unsigned nId)
+extern "C" s16 BareJoypadAxis (unsigned nPort, unsigned nIndex, unsigned nId)
 {
+	if (nPort >= s_nPads)
+	{
+		return 0;
+	}
+
 	// Called with the libretro index/id pair.  Only the four axes of the two
 	// sticks mean anything here; everything else (triggers) is reachable as a
 	// digital button and is not an axis of a DOS joystick.
-	unsigned nSlot;
+	const int *pAxis = s_nPadAxis[nPort];
+	const u32 nCircle = s_nPadCircle[nPort];
+	int nValue;
 	switch (nIndex)
 	{
 	case RETRO_DEVICE_INDEX_ANALOG_LEFT:
-		nSlot = nId == RETRO_DEVICE_ID_ANALOG_X ? 0 : 1;
+		// The d-pad drives the left stick at full deflection when the stick
+		// itself is at rest (pad_map.h).
+		nValue = nId == RETRO_DEVICE_ID_ANALOG_X ? barepad::StickX (pAxis[0], nCircle)
+							 : barepad::StickY (pAxis[1], nCircle);
 		break;
 	case RETRO_DEVICE_INDEX_ANALOG_RIGHT:
-		nSlot = nId == RETRO_DEVICE_ID_ANALOG_X ? 2 : 3;
+		nValue = nId == RETRO_DEVICE_ID_ANALOG_X ? pAxis[2] : pAxis[3];
 		break;
 	default:
 		return 0;
 	}
 
-	// Range-checked, because the sign of a bad index here would be a read out
-	// of a static array in a file that has no way to recover.
-	if (nSlot >= sizeof s_nPadAxis / sizeof s_nPadAxis[0])
-	{
-		return 0;
-	}
-
 	// s16 and not int16_t: see the note in bare_env.h - this file cannot
 	// assume <cstdint>, and Circle's s16 is the same type libretro specifies.
-	return static_cast<s16> (s_nPadAxis[nSlot]);
+	return static_cast<s16> (nValue);
+}
+
+void BareInputSetPad (const char *pKey, const char *pValue)
+{
+	barepad::TConfig New = s_PadConfig;
+	if (!barepad::Apply (&New, pKey, pValue))
+	{
+		return;
+	}
+
+	// The buttons are read through s_PadConfig on every poll, so they need
+	// nothing more.  The type and the keys of Start and Select live in the
+	// core's input map, which it only rebuilds when a port is announced again:
+	// say so (bare_libretro.cpp, BareCoreRunFrame).
+	const bool bCore = New.Type != s_PadConfig.Type || New.nStartKey != s_PadConfig.nStartKey
+			   || New.nSelectKey != s_PadConfig.nSelectKey;
+	s_PadConfig = New;
+	if (bCore)
+	{
+		s_nPadConfigGeneration++;
+	}
+}
+
+void BareInputSetPadConfig (const barepad::TConfig &Config)
+{
+	s_PadConfig = Config;
+	s_nPadConfigGeneration++;
+}
+
+unsigned BareInputPadGeneration (void)
+{
+	return s_nPadConfigGeneration;
+}
+
+const char *BareInputPadCoreOption (const char *pKey)
+{
+	static char Buffer[16];
+	return barepad::CoreOption (pKey, s_PadConfig, Buffer, sizeof Buffer);
+}
+
+boolean BareInputPadAsJoystick (void)
+{
+	return s_PadConfig.Type != barepad::TypeNone ? TRUE : FALSE;
 }
 
 void BareInputSetMouseSpeed (unsigned nPercent)

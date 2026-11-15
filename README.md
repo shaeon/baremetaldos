@@ -519,6 +519,22 @@ Parsed and validated, but not applied yet: it would mean overriding the governor
 which is not in this milestone. Setting anything other than `auto` produces a
 warning in the log.
 
+### `joystick`, `joy_button1..4`, `joy_start`, `joy_select` - USB gamepads
+
+A USB gamepad is the DOS joystick; two pads are the game port's two joysticks.
+`joystick = 2axis` (the default) is the two-axis, two-button stick almost every
+game reads, and the right stick moves the mouse; `4axis` has two sticks and four
+buttons; `none` leaves DOS without a joystick. With two pads each one is two-axis.
+The left stick and the d-pad are the stick.
+
+`joy_button1..4` say which pad button is each DOS button, by position: `a` bottom
+(A / Cross), `b` right (B / Circle), `x` left (X / Square), `y` top (Y /
+Triangle), `lb` `rb` `lt` `rt` the shoulders and triggers, `l3` `r3` the sticks
+pressed in. Defaults `a`, `b`, `x`, `y`. `joy_start` and `joy_select` are the key
+Start and Select press (`enter` and `esc` by default; also `none`, `space`, `tab`,
+`f1`, `ctrl`, `alt`, `shift`, `p`, `y`, `n`). The menu (Win+F12, Entrada) changes
+all of it at once.
+
 ### What is deliberately *not* in `boot.conf`
 
 * **The frame rate.** The core announces the refresh rate of its own video mode

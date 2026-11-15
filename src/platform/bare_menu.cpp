@@ -331,6 +331,12 @@ enum TSettingId
 	SetJoyType,
 	SetJoyTimed,
 	SetJoyDeadzone,
+	SetJoyButton1,
+	SetJoyButton2,
+	SetJoyButton3,
+	SetJoyButton4,
+	SetJoyStart,
+	SetJoySelect,
 
 	SetCPUMax = 500,
 	SetGovMode,
@@ -407,6 +413,44 @@ void LiveGovMode (const std::string &Value)
 void LiveMouseSpeed (const std::string &Value)
 {
 	BareInputSetMouseSpeed (static_cast<unsigned> (atoi (Value.c_str ())));
+}
+
+// The pads (pad_map.h): each choice is the boot.conf value of its key, applied
+// at once - the buttons on the next poll, the type and the keys of Start and
+// Select when the frame loop announces the ports again.
+void LiveJoyType (const std::string &Value)    { BareInputSetPad ("joystick", Value.c_str ()); }
+void LiveJoyButton1 (const std::string &Value) { BareInputSetPad ("joy_button1", Value.c_str ()); }
+void LiveJoyButton2 (const std::string &Value) { BareInputSetPad ("joy_button2", Value.c_str ()); }
+void LiveJoyButton3 (const std::string &Value) { BareInputSetPad ("joy_button3", Value.c_str ()); }
+void LiveJoyButton4 (const std::string &Value) { BareInputSetPad ("joy_button4", Value.c_str ()); }
+void LiveJoyStart (const std::string &Value)   { BareInputSetPad ("joy_start", Value.c_str ()); }
+void LiveJoySelect (const std::string &Value)  { BareInputSetPad ("joy_select", Value.c_str ()); }
+
+// The pad buttons a DOS button can be, by position (Circle names them as an
+// Xbox pad does; a PlayStation pad's symbols in brackets).
+const std::vector<TChoice> &PadButtonChoices (void)
+{
+	static const std::vector<TChoice> Choices =
+	{
+		{ "Ninguno", "none" },
+		{ "Abajo (A/cruz)", "a" }, { "Derecha (B/círculo)", "b" },
+		{ "Izquierda (X/cuadrado)", "x" }, { "Arriba (Y/triángulo)", "y" },
+		{ "LB / L1", "lb" }, { "RB / R1", "rb" }, { "LT / L2", "lt" }, { "RT / R2", "rt" },
+		{ "Stick izq. pulsado", "l3" }, { "Stick der. pulsado", "r3" },
+	};
+	return Choices;
+}
+
+// The keys Start and Select can press (pad_map.h, Keys).
+const std::vector<TChoice> &PadKeyChoices (void)
+{
+	static const std::vector<TChoice> Choices =
+	{
+		{ "Ninguna", "none" }, { "Intro", "enter" }, { "Esc", "esc" }, { "Espacio", "space" },
+		{ "Tab", "tab" }, { "F1", "f1" }, { "Ctrl", "ctrl" }, { "Alt", "alt" },
+		{ "Mayús", "shift" }, { "P", "p" }, { "Y", "y" }, { "N", "n" },
+	};
+	return Choices;
 }
 
 // "es  850" -> "es 850": KEYB arguments compared word by word.
@@ -705,14 +749,18 @@ void DefineSettings (void)
 		  { "400 %", "400" } },
 		3, LiveMouseSpeed });
 
-	s_Settings.push_back ({ SetJoyType, FileDOSBox, "joystick", "joysticktype", "Joystick",
+	// boot.conf, not dosbox.conf's joysticktype: the core rewrites that one
+	// itself from what the frontend announces (2 or 4 axes with one pad, 2 axes
+	// each with two), so the menu used to offer types - FCS, CH - that never
+	// reached DOS.  These are the ones that do.
+	s_Settings.push_back ({ SetJoyType, FileBoot, "", "joystick", "Joystick",
 		"El joystick que ve DOS, hecho con los mandos USB. 2 ejes: el de dos botones de "
-		"siempre; 4 ejes: dos sticks; FCS y CH: los de los simuladores de vuelo. "
-		"Ninguno: algunos juegos se cuelgan si buscan joystick y no hay.",
-		TApply::RestartDOSBox,
-		{ { "Ninguno", "none" }, { "Auto", "auto" }, { "2 ejes", "2axis" }, { "4 ejes", "4axis" },
-		  { "4 ejes (2.º mando)", "4axis_2" }, { "Thrustmaster FCS", "fcs" }, { "CH Flightstick", "ch" } },
-		0, nullptr });
+		"siempre, el que leen casi todos los juegos (el stick derecho mueve el ratón). "
+		"4 ejes: dos sticks y cuatro botones, para simuladores. Con dos mandos, cada uno "
+		"es un joystick de 2 ejes. Ninguno: DOS no ve joystick.",
+		TApply::Now,
+		{ { "Ninguno", "none" }, { "2 ejes, 2 botones", "2axis" }, { "4 ejes, 4 botones", "4axis" } },
+		1, LiveJoyType });
 
 	s_Settings.push_back ({ SetJoyTimed, FileDOSBox, "joystick", "timed", "  Ejes temporizados",
 		"Cómo mide DOS los ejes. Si el joystick deriva hacia un lado, prueba a cambiarlo.",
@@ -725,6 +773,34 @@ void DefineSettings (void)
 		{ { "0 %", "0" }, { "5 %", "5" }, { "10 %", "10" }, { "15 %", "15" }, { "20 %", "20" },
 		  { "25 %", "25" }, { "30 %", "30" } },
 		2, nullptr });
+
+	// Which pad button is each DOS button, and the keys of Start and Select
+	// (boot.conf joy_button1..4, joy_start, joy_select; pad_map.h).  Both pads
+	// share them.  Applied at once.
+	{
+		static const char *const Keys[4] = { "joy_button1", "joy_button2", "joy_button3", "joy_button4" };
+		static const char *const Labels[4] = { "  Botón 1", "  Botón 2", "  Botón 3", "  Botón 4" };
+		static void (*const Live[4]) (const std::string &) =
+			{ LiveJoyButton1, LiveJoyButton2, LiveJoyButton3, LiveJoyButton4 };
+		static const char *const Help[4] =
+		{
+			"Qué botón del mando es el botón 1 del joystick, el de disparar en casi todos los juegos.",
+			"Qué botón del mando es el botón 2 del joystick.",
+			"Qué botón del mando es el botón 3 (sólo con el joystick de 4 ejes).",
+			"Qué botón del mando es el botón 4 (sólo con el joystick de 4 ejes).",
+		};
+		for (unsigned i = 0; i < 4; i++)
+		{
+			s_Settings.push_back ({ SetJoyButton1 + static_cast<int> (i), FileBoot, "", Keys[i],
+				Labels[i], Help[i], TApply::Now, PadButtonChoices (), i + 1, Live[i] });
+		}
+	}
+	s_Settings.push_back ({ SetJoyStart, FileBoot, "", "joy_start", "  Start",
+		"La tecla que pulsa el botón Start del mando (Options en PlayStation).",
+		TApply::Now, PadKeyChoices (), 1, LiveJoyStart });
+	s_Settings.push_back ({ SetJoySelect, FileBoot, "", "joy_select", "  Select",
+		"La tecla que pulsa el botón Select del mando (Back o Share).",
+		TApply::Now, PadKeyChoices (), 2, LiveJoySelect });
 
 	// --- Rendimiento ---------------------------------------------------------
 
@@ -2068,15 +2144,19 @@ void BuildPages (void)
 			SettingItem (*FindSetting (SetKeyb)),
 			SettingItem (*FindSetting (SetMouseSpeed)),
 			Section ("Joystick"),
-			SettingItem (*FindSetting (SetJoyType)),
-			SettingItem (*FindSetting (SetJoyTimed)),
-			SettingItem (*FindSetting (SetJoyDeadzone)),
 			Info ("Mandos USB conectados", nPads == 0 ? std::string ("ninguno")
 							   : Format ("%u", nPads),
-			      "Los mandos que la placa ve ahora. Si conectas uno con el juego en marcha, "
-			      "aparece aquí."),
-			Planned ("Asignar botones", "Llegará en un paso próximo del menú: qué botón del "
-				 "mando es cada botón del joystick, guardado por mando."),
+			      "Los mandos que la placa ve ahora (hasta dos: el primero es el joystick 1 "
+			      "de DOS y el segundo el 2). Si conectas uno con el juego en marcha, aparece aquí."),
+			SettingItem (*FindSetting (SetJoyType)),
+			SettingItem (*FindSetting (SetJoyButton1)),
+			SettingItem (*FindSetting (SetJoyButton2)),
+			SettingItem (*FindSetting (SetJoyButton3)),
+			SettingItem (*FindSetting (SetJoyButton4)),
+			SettingItem (*FindSetting (SetJoyStart)),
+			SettingItem (*FindSetting (SetJoySelect)),
+			SettingItem (*FindSetting (SetJoyTimed)),
+			SettingItem (*FindSetting (SetJoyDeadzone)),
 		};
 		Pages.push_back (P);
 	}

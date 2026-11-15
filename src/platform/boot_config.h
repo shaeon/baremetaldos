@@ -46,6 +46,8 @@
 #include <cstring>
 #include <cstddef>
 
+#include "pad_map.h"
+
 // Where the file lives.  "SD:" because newlib's fopen() goes through Circle's
 // FatFs glue, which needs the volume name to know which drive (bare_fs.cpp
 // explains the two spellings).
@@ -192,6 +194,11 @@ struct TBootConfig
 	// movement before DOSBox sees it.
 	unsigned nMouseSpeed;
 
+	// The USB gamepads as a DOS joystick: its type, which pad button is each
+	// DOS button and the keys of Start and Select (joystick, joy_button1..4,
+	// joy_start, joy_select; pad_map.h).
+	barepad::TConfig Pad;
+
 	// Seconds the boot waits for SUPR / F2 (the setup menu before DOSBox
 	// starts), 0-5; 0 = no wait (Win+F12 still opens it later).
 	unsigned nSetupWait;
@@ -291,6 +298,7 @@ void ReadBootConfig (TBootConfig *pConfig)
 	pConfig->nVolume = 100;
 	pConfig->nMidiVolume = 100;
 	pConfig->nMouseSpeed = 100;
+	pConfig->Pad = barepad::Defaults ();
 	pConfig->nSetupWait = 2;
 	pConfig->bPanel = false;
 	strcpy (pConfig->UpdateRepo, "shaeon/baremetaldos");
@@ -573,6 +581,14 @@ void ReadBootConfig (TBootConfig *pConfig)
 			else
 			{
 				pConfig->nSetupWait = static_cast<unsigned> (n);
+			}
+		}
+		else if (strcmp (pKey, "joystick") == 0 || strcmp (pKey, "joy_start") == 0
+			 || strcmp (pKey, "joy_select") == 0 || strncmp (pKey, "joy_button", 10) == 0)
+		{
+			if (!barepad::Apply (&pConfig->Pad, pKey, pValue))
+			{
+				BootConfigWarn (pConfig, "boot.conf: %s \"%s\" is not valid", pKey, pValue);
 			}
 		}
 		else if (strcmp (pKey, "mouse_speed") == 0)

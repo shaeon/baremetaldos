@@ -1541,6 +1541,14 @@ check-frames:
 # does not provide, and nothing before the cross build could have noticed.  What
 # is tested here is the *sequence* - fflush, then open, then f_sync, then close,
 # and what each failure means - not FatFs itself, which cannot run on the host.
+.PHONY: check-padmap
+check-padmap:
+	@mkdir -p build
+	@$(HOST_CXX) -std=gnu++23 -O0 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
+		-I$(CURDIR)/src/platform \
+		-o build/pad_map_test scripts/hostcheck/pad_map_test.cpp
+	@build/pad_map_test
+
 .PHONY: check-storage
 check-storage:
 	@mkdir -p build
@@ -1593,7 +1601,7 @@ check-dynarec-hook:
 # makes failure cheapest to read: the contract, then our kernel, then the
 # config parser.  This is the target to run before a cross build.
 check-host: check-platform check-kernel check-bootconf check-scaling check-dynarec \
-            check-coreopts check-resample check-storage check-governor check-portorder \
+            check-coreopts check-resample check-storage check-padmap check-governor check-portorder \
             check-dynarec-hook check-midi check-frames check-audio check-scale check-menu check-menu-text check-conf check-web check-keys check-pace check-update check-profile
 print-srcs:
 	@echo $(ALL_SRCS)

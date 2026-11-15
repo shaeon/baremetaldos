@@ -46,6 +46,7 @@
 // SoC information, time.
 // ---------------------------------------------------------------------------
 
+#include "pad_map.h"
 #include <circle/types.h>
 
 // Circle's types.h gives u8..u64 and s8..s64 and nothing else - no <cstdint>,
@@ -1060,13 +1061,37 @@ void    BareInputSetMouseSpeed (unsigned nPercent);
 /// \brief Caps Lock is on (the state the keyboard's LED shows).
 boolean BareInputCapsLock (void);
 
-/// \brief Current buttons, as a libretro RETRO_DEVICE_ID_JOYPAD_* bitmask.
-extern "C" u32 BareJoypadBits (void);
+/// \brief One pad's buttons as dosbox-core reads them: a libretro
+///\t   RETRO_DEVICE_ID_JOYPAD_* bitmask, after pad_map.h's mapping (which pad
+///\t   button is which DOS button).  nPort 0 is the first pad, 1 the second.
+extern "C" u32 BareJoypadBits (unsigned nPort);
 
-/// \brief One analogue axis, in libretro's units: -32768..32767.
+/// \brief One analogue axis of one pad, in libretro's units: -32768..32767.
+///\t   The left stick has the d-pad folded in.
 /// \param nIndex RETRO_DEVICE_INDEX_ANALOG_LEFT or _RIGHT
 /// \param nId    RETRO_DEVICE_ID_ANALOG_X or _Y
-extern "C" s16 BareJoypadAxis (unsigned nIndex, unsigned nId);
+extern "C" s16 BareJoypadAxis (unsigned nPort, unsigned nIndex, unsigned nId);
+
+/// \brief The pads as a DOS joystick, from boot.conf at boot.
+void    BareInputSetPadConfig (const barepad::TConfig &Config);
+
+/// \brief One of the pad's boot.conf keys (joystick, joy_button1..4, joy_start,
+///\t   joy_select) from the setup menu, applied at once.
+void    BareInputSetPad (const char *pKey, const char *pValue);
+
+/// \brief Changes whenever the core has to rebuild its input map to see the
+///\t   pad configuration (the type, the keys of Start and Select): the frame
+///\t   loop then announces the ports again.
+unsigned BareInputPadGeneration (void);
+
+/// \brief The value this frontend answers for one of the core's pad options
+///\t   (joystick_force_2axis, padN_map_start/_select, vkbd_enabled), or
+///\t   nullptr when the option is not about the pads.
+const char *BareInputPadCoreOption (const char *pKey);
+
+/// \brief FALSE when boot.conf says joystick = none: the pads are then not
+///\t   announced to the core and DOS has no joystick.
+boolean BareInputPadAsJoystick (void);
 
 
 #endif

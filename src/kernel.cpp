@@ -673,6 +673,7 @@ boolean CKernel::Initialize (void)
 	BareAudioSetVolume (Config.nVolume);
 	BareMidiSetVolume (Config.nMidiVolume);
 	BareInputSetMouseSpeed (Config.nMouseSpeed);
+	BareInputSetPadConfig (Config.Pad);
 	BareVideoFooterSetVisible (Config.bPanel ? TRUE : FALSE);	// boot.conf panel
 	if (!BareAudioInit (MixerRate, &mInterrupt))
 	{

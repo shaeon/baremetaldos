@@ -104,10 +104,11 @@ namespace bare_portorder {
 /// re-enumeration and short enough that a real re-plug is seen at once.
 constexpr unsigned long long PortAnnounceMinMicros = 250000ULL;
 
-/// \brief Ports this port will ever announce.  Port 0 only: the emulated
-///\t   machine gets one pad, which is what DOSBox's own two-port mapping
-///\t   reduces to "2 axes / 2 buttons" anyway.
-constexpr unsigned Ports = 1;
+/// \brief Ports this port will ever announce: two, one per pad, because the
+///\t   emulated game port has two joysticks (15-nov; port 0 only until then,
+///\t   so a second pad was the same joystick as the first).  With two pads
+///\t   the core makes each one a 2-axis, 2-button joystick.
+constexpr unsigned Ports = 2;
 
 /// \brief What the state machine wants done about one port.
 enum class TAction

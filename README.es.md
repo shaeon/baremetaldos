@@ -524,6 +524,22 @@ Se parsea y se valida, pero todavía no se aplica: hacerlo significaría pisar a
 governor, y eso no está en este hito. Cualquier valor distinto de `auto` produce un
 aviso en el log.
 
+### `joystick`, `joy_button1..4`, `joy_start`, `joy_select` - los mandos USB
+
+Un mando USB es el joystick de DOS; dos mandos, los dos joysticks del puerto de
+juegos. `joystick = 2axis` (por defecto) es el de dos ejes y dos botones que leen
+casi todos los juegos, y el stick derecho mueve el ratón; `4axis` tiene dos sticks y
+cuatro botones; `none` deja a DOS sin joystick. Con dos mandos cada uno es de dos
+ejes. El stick izquierdo y la cruceta son el stick.
+
+`joy_button1..4` dicen qué botón del mando es cada botón de DOS, por su posición:
+`a` abajo (A / cruz), `b` derecha (B / círculo), `x` izquierda (X / cuadrado), `y`
+arriba (Y / triángulo), `lb` `rb` `lt` `rt` los gatillos y `l3` `r3` los sticks
+pulsados. Por defecto `a`, `b`, `x`, `y`. `joy_start` y `joy_select` son la tecla
+que pulsan Start y Select (`enter` y `esc` por defecto; también `none`, `space`,
+`tab`, `f1`, `ctrl`, `alt`, `shift`, `p`, `y`, `n`). El menú (Win+F12, Entrada) lo
+cambia todo al momento.
+
 ### Lo que deliberadamente **no** está en `boot.conf`
 
 * **El ritmo de frames.** El core anuncia la frecuencia de refresco de su propio

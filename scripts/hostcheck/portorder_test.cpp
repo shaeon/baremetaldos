@@ -184,7 +184,7 @@ int main (void)
 		Expect (DeviceGamepad == 1, "RETRO_DEVICE_JOYPAD es 1");
 		Expect (DeviceFor (true) == DeviceGamepad, "con mando se pide JOYPAD");
 		Expect (DeviceFor (false) == DeviceNone, "sin mando se pide NONE");
-		Expect (Ports == 1, "este port solo anuncia el puerto 0");
+		Expect (Ports == 2, "dos puertos: un joystick por mando");
 	}
 
 	printf ("\n%d fallos\n", (int) s_nFailures);

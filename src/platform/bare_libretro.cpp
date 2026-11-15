@@ -96,6 +96,24 @@ boolean s_bPaused = FALSE;
 // it, and the boot it cost.
 bare_portorder::TState s_PortOrder = bare_portorder::NewState ();
 
+// The pad settings the core last built its input map with (BareInputPadGeneration).
+unsigned s_nPadGeneration = 0;
+
+// What a pad is to the core: its "Joystick" device (libretro.cpp defines it as
+// RETRO_DEVICE_SUBCLASS (RETRO_DEVICE_ANALOG, 1)), so the left stick is the DOS
+// stick.  Announced as the core's "Gamepad" until 15-nov, and the core maps a
+// gamepad's d-pad to the joystick and its LEFT STICK TO NOTHING
+// (libretro_input.cpp: addDpad, and the left analogue only through keyboard
+// options): a pad played with the stick did not move at all in DOS.  The
+// d-pad is not lost with the change: bare_input.cpp folds it into the stick.
+// NONE when there is no pad, or when boot.conf says joystick = none.
+unsigned CoreDevice (bool bPadPresent)
+{
+	return bPadPresent && BareInputPadAsJoystick ()
+	       ? static_cast<unsigned> (RETRO_DEVICE_SUBCLASS (RETRO_DEVICE_ANALOG, 1))
+	       : static_cast<unsigned> (RETRO_DEVICE_NONE);
+}
+
 char s_Message[MaxMessageLength + 1];
 u64 s_MessageDeadline = 0;		// in microseconds
 
@@ -223,7 +241,12 @@ static void BareInputPollCallback (void)
 static int16_t BareInputState (unsigned port, unsigned device, unsigned index,
 			       unsigned id)
 {
-	if (port != 0)
+	// Port 1 is the second pad (15-nov); the keyboard and the mouse are only
+	// ever port 0's.  The device is masked down to its base type: the pads
+	// are announced as the core's "Joystick", a subclass of ANALOG, and the
+	// core asks with the base types (JOYPAD for buttons, ANALOG for sticks).
+	device &= RETRO_DEVICE_MASK;
+	if (port != 0 && device != RETRO_DEVICE_JOYPAD && device != RETRO_DEVICE_ANALOG)
 	{
 		return 0;
 	}
@@ -276,15 +299,15 @@ static int16_t BareInputState (unsigned port, unsigned device, unsigned index,
 			// - but a zero here would be a wrong answer if it ever did, and
 			// answering it properly costs one read of a variable that is
 			// already maintained per poll.
-			return static_cast<int16_t> (BareJoypadBits ());
+			return static_cast<int16_t> (BareJoypadBits (port));
 		}
-		return (BareJoypadBits () & (1u << id)) != 0 ? 1 : 0;
+		return (BareJoypadBits (port) & (1u << id)) != 0 ? 1 : 0;
 
 	case RETRO_DEVICE_ANALOG:
 		// index = which stick (LEFT/RIGHT), id = X or Y.  16-bit signed, which
 		// is what libretro specifies; the pad's own range is converted in
 		// bare_input.cpp, because that is where the pads live.
-		return static_cast<int16_t> (BareJoypadAxis (index, id));
+		return static_cast<int16_t> (BareJoypadAxis (port, index, id));
 
 	default:
 		// Pointer, lightgun, rumble...: the documented "no" answer.
@@ -849,8 +872,14 @@ static bool BareEnvironment (unsigned cmd, void *data)
 		// Only the five options in that table are answered.  Everything else
 		// still falls through to the core's default, which is what this port
 		// wants for the other forty.
+		// The pads' options (15-nov) come first: the joystick type and the
+		// keys of Start and Select, from boot.conf and the menu (pad_map.h).
 		auto *pVar = static_cast<retro_variable *> (data);
-		const char *pValue = bare_coreopts::Lookup (pVar != nullptr ? pVar->key : nullptr);
+		const char *pValue = BareInputPadCoreOption (pVar != nullptr ? pVar->key : nullptr);
+		if (pValue == nullptr)
+		{
+			pValue = bare_coreopts::Lookup (pVar != nullptr ? pVar->key : nullptr);
+		}
 		if (pValue == nullptr)
 		{
 			return false;
@@ -976,13 +1005,9 @@ boolean BareCoreLoadGame (const char *pImagePath)
 	// retro_load_game() and again on every video mode change - and there is
 	// one of those inside the load.
 	//
-	// Always a gamepad from the core's point of view: this port presents a
-	// modern pad with a d-pad and analogue sticks, which is RETRO_DEVICE_JOYPAD.
-	// RETRO_DEVICE_JOYSTICK would only give two axes and two buttons.
+	// Which device a pad is to the core: CoreDevice() below.
 	static_assert (RETRO_DEVICE_NONE == bare_portorder::DeviceNone,
 		       "libretro.h changed RETRO_DEVICE_NONE");
-	static_assert (RETRO_DEVICE_JOYPAD == bare_portorder::DeviceGamepad,
-		       "libretro.h changed RETRO_DEVICE_JOYPAD");
 
 	BareVideoStatusPrint ("core: entering retro_load_game");
 
@@ -1000,15 +1025,20 @@ boolean BareCoreLoadGame (const char *pImagePath)
 	{
 		bare_portorder::NoteLoaded (s_PortOrder);
 
-		const boolean bPad = BareInputHasGamepad () != FALSE;
-		bare_portorder::SetPadPresent (s_PortOrder, 0, bPad != FALSE);
+		for (unsigned nPort = 0; nPort < bare_portorder::Ports; nPort++)
+		{
+			const bool bPad = BareInputGamepads () > nPort;
+			bare_portorder::SetPadPresent (s_PortOrder, nPort, bPad);
 
-		retro_set_controller_port_device (
-			0, bare_portorder::DeviceFor (bPad != FALSE));
-		bare_portorder::NoteAnnounced (s_PortOrder, 0, BareMicros ());
+			retro_set_controller_port_device (nPort, CoreDevice (bPad));
+			bare_portorder::NoteAnnounced (s_PortOrder, nPort, BareMicros ());
+		}
+		s_nPadGeneration = BareInputPadGeneration ();
 
-		BareVideoStatusPrint (bPad ? "core: port 0 = gamepad"
-					  : "core: port 0 = none (no pad found)");
+		BareVideoStatusPrint (BareInputGamepads () == 0 ? "core: no pad found"
+				      : !BareInputPadAsJoystick () ? "core: pads found, joystick = none"
+				      : BareInputGamepads () == 1 ? "core: port 0 = joystick"
+				      : "core: ports 0 and 1 = joysticks");
 	}
 
 	return TRUE;
@@ -1028,20 +1058,32 @@ void BareCoreRunFrame (void)
 	// plus a metering window - retro_set_controller_port_device() destroys and
 	// rebuilds the core's whole input map, which is not something to do
 	// because one USB report arrived late.
+	//
+	// And again when the pad settings change from the menu (the joystick type,
+	// the keys of Start and Select): the core reads them only while it builds
+	// that map, so every port is told again - between two frames, as here.
 	{
-		const boolean bPadPresent = BareInputHasGamepad () != FALSE;
-		bare_portorder::SetPadPresent (s_PortOrder, 0, bPadPresent != FALSE);
+		const bool bSettings = s_nPadGeneration != BareInputPadGeneration ()
+				       && bare_portorder::Safe (s_PortOrder);
+		s_nPadGeneration = BareInputPadGeneration ();
 
-		if (bare_portorder::Due (s_PortOrder, 0, BareMicros ())
-		    == bare_portorder::TAction::Announce)
+		for (unsigned nPort = 0; nPort < bare_portorder::Ports; nPort++)
 		{
-			retro_set_controller_port_device (
-				0, bare_portorder::DeviceFor (bPadPresent != FALSE));
-			bare_portorder::NoteAnnounced (s_PortOrder, 0, BareMicros ());
+			const bool bPadPresent = BareInputGamepads () > nPort;
+			bare_portorder::SetPadPresent (s_PortOrder, nPort, bPadPresent);
 
-			BareVideoStatusPrint (bPadPresent
-					      ? "core: gamepad attached, port 0 = gamepad"
-					      : "core: gamepad removed, port 0 = none");
+			if (bSettings || bare_portorder::Due (s_PortOrder, nPort, BareMicros ())
+					 == bare_portorder::TAction::Announce)
+			{
+				retro_set_controller_port_device (nPort, CoreDevice (bPadPresent));
+				bare_portorder::NoteAnnounced (s_PortOrder, nPort, BareMicros ());
+
+				if (!bSettings)
+				{
+					BareVideoStatusPrint (bPadPresent ? "core: gamepad attached"
+									  : "core: gamepad removed");
+				}
+			}
 		}
 	}
 

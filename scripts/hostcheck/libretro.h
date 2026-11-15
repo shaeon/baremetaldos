@@ -125,6 +125,11 @@ enum retro_device
 	RETRO_DEVICE_POINTER = 6
 };
 
+// As in libretro.h: a device's base type in the low byte, a subclass above it.
+#define RETRO_DEVICE_TYPE_SHIFT         8
+#define RETRO_DEVICE_MASK               ((1 << RETRO_DEVICE_TYPE_SHIFT) - 1)
+#define RETRO_DEVICE_SUBCLASS(base, id) (((id + 1) << RETRO_DEVICE_TYPE_SHIFT) | base)
+
 // The whole RETROK_* table, copied from libretro.h.  It is here because
 // bare_input.cpp is now compiled by make check-platform and check-kernel, and
 // that file maps every USB HID usage to one of these: a stand-in with six of
