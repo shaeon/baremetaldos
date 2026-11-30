@@ -12,7 +12,7 @@
 # that a signature that drifts is noticed rather than trusted.
 set -e
 cd "$(dirname "$0")"
-mkdir -p circle/sound circle/sched circle/usb circle/input
+mkdir -p circle/sound circle/sched circle/usb circle/input circle/net
 
 # types.h - and the reason it does NOT include <cstdint> any more.
 #
@@ -259,14 +259,24 @@ EOF
 # to Circle's USB stack - and that .60 rewrote to add gamepads - was compiled by
 # nothing except the cross build.  Adding the stand-ins is
 # what lets it be compiled here.
-cat > circle/devicenameservice.h <<'EOF'
+cat > circle/device.h <<'EOF'
 #pragma once
 #include <circle/types.h>
+#include <cstddef>
 class CDevice
 {
 public:
+	virtual int Read (void *pBuffer, size_t nCount) { (void) pBuffer; (void) nCount; return -1; }
+	virtual int Write (const void *pBuffer, size_t nCount) { (void) pBuffer; (void) nCount; return -1; }
+	virtual int IOCtl (unsigned long ulCmd, void *pData) { (void) ulCmd; (void) pData; return -1; }
 	virtual ~CDevice (void) {}
 };
+#define DEVICE_IOCTL_SYNC 0x10001U
+EOF
+
+cat > circle/devicenameservice.h <<'EOF'
+#pragma once
+#include <circle/device.h>
 class CDeviceNameService
 {
 public:
@@ -428,12 +438,24 @@ EOF
 cat > circle/bcmframebuffer.h <<'EOF'
 #pragma once
 #include <circle/types.h>
-class CBcmFrameBuffer
+class CDisplay
+{
+public:
+	struct TArea
+	{
+		unsigned x1, x2, y1, y2;
+	};
+	typedef void TAreaCompletionRoutine (void *pParam);
+};
+class CBcmFrameBuffer : public CDisplay
 {
 public:
 	CBcmFrameBuffer (unsigned nWidth, unsigned nHeight, unsigned nDepth,
 			 unsigned nVirtualWidth = 0, unsigned nVirtualHeight = 0, unsigned nDisplay = 0);
 	boolean Initialize (void);
+	void SetArea (const TArea &rArea, const void *pPixels,
+		      TAreaCompletionRoutine *pRoutine = nullptr,
+		      void *pParam = nullptr);
 	u32 GetWidth (void) const;
 	u32 GetHeight (void) const;
 	u32 GetVirtWidth (void) const;
@@ -472,6 +494,80 @@ EOF
 # types.h (which defines it per architecture, see include/circle/types.h).  The
 # stand-in stopped providing it on purpose - see the note above types.h - so each
 # header that needs it says so, which is also what the real tree does.
+cat > circle/net/in.h <<'EOF'
+#pragma once
+#define IPPROTO_UDP   17
+#define MSG_DONTWAIT  0x40
+EOF
+
+cat > circle/net/ipaddress.h <<'EOF'
+#pragma once
+#include <circle/types.h>
+#include <cstring>
+class CIPAddress
+{
+public:
+	CIPAddress (void) { memset (m_Addr, 0, sizeof m_Addr); }
+	explicit CIPAddress (const u8 *pAddr)
+	{
+		if (pAddr != nullptr) memcpy (m_Addr, pAddr, sizeof m_Addr);
+		else memset (m_Addr, 0, sizeof m_Addr);
+	}
+	void Set (const u8 *pAddr) { memcpy (m_Addr, pAddr, sizeof m_Addr); }
+	void CopyTo (u8 *pBuffer) const { memcpy (pBuffer, m_Addr, sizeof m_Addr); }
+	const u8 *Get (void) const { return m_Addr; }
+private:
+	u8 m_Addr[4];
+};
+EOF
+
+cat > circle/net/netsubsystem.h <<'EOF'
+#pragma once
+#include <circle/net/ipaddress.h>
+#include <circle/types.h>
+class CNetConfig
+{
+public:
+	void SetIPAddress (const u8 *pAddr) { m_IP.Set (pAddr); }
+	const CIPAddress *GetIPAddress (void) const { return &m_IP; }
+private:
+	CIPAddress m_IP;
+};
+class CNetSubSystem
+{
+public:
+	CNetSubSystem (void) : m_bRunning (FALSE), m_nProcessCalls (0) {}
+	void SetRunning (boolean b) { m_bRunning = b; }
+	boolean IsRunning (void) const { return m_bRunning; }
+	CNetConfig *GetConfig (void) { return &m_Config; }
+	void Process (void) { m_nProcessCalls++; }
+	unsigned GetProcessCalls (void) const { return m_nProcessCalls; }
+private:
+	CNetConfig m_Config;
+	boolean m_bRunning;
+	unsigned m_nProcessCalls;
+};
+EOF
+
+cat > circle/net/socket.h <<'EOF'
+#pragma once
+#include <circle/net/ipaddress.h>
+#include <circle/types.h>
+class CNetSubSystem;
+class CSocket
+{
+public:
+	CSocket (CNetSubSystem *pNet, int nProtocol);
+	~CSocket (void);
+	int Bind (u16 nOwnPort);
+	int SetOptionBroadcast (boolean bAllowed);
+	int SendTo (const void *pBuffer, unsigned nLength, int nFlags,
+		    const CIPAddress &rForeignIP, u16 nForeignPort);
+	int ReceiveFrom (void *pBuffer, unsigned nLength, int nFlags,
+			 CIPAddress *pForeignIP, u16 *pForeignPort);
+};
+EOF
+
 cat > circle/sound/soundbasedevice.h <<'EOF'
 #pragma once
 #include <cstddef>

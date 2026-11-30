@@ -600,7 +600,37 @@ extern "C"
 		size_t nBlockLen;	// valid bytes in pBlock
 		long long nPos;		// FluidSynth's position
 		long long nSize;
+		char Path[256];		// to open it again after a read error
 	};
+
+	// A failed read leaves FatFs's FIL with FR_DISK_ERR for good (ff.c: every
+	// later f_read/f_lseek on it refuses to touch the card while fp->err is
+	// set), and newlib's clearerr() only clears the FILE's own flags: the
+	// retry below used to fail at once, every time.  A fresh fopen() is a
+	// fresh FIL, and Circle's driver resets the card on the next command.
+	// From upstream .94 (midi_stub.cpp, ReopenStageFile).
+	bool SfReopen (TSfFile *pSf)
+	{
+		if (pSf->Path[0] == '\0')
+		{
+			if (pSf->pFile != nullptr)
+			{
+				std::clearerr (pSf->pFile);
+			}
+			return pSf->pFile != nullptr;
+		}
+		if (pSf->pFile != nullptr)
+		{
+			std::fclose (pSf->pFile);
+		}
+		pSf->pFile = std::fopen (pSf->Path, "rb");
+		if (pSf->pFile == nullptr)
+		{
+			return false;
+		}
+		std::setvbuf (pSf->pFile, nullptr, _IONBF, 0);
+		return true;
+	}
 
 	bool SfLoadBlock (TSfFile *pSf, long long nStart)
 	{
@@ -619,6 +649,12 @@ extern "C"
 		}
 		const size_t nWant = static_cast<size_t> (std::min<long long> (SfBlockSize, pSf->nSize - nStart));
 
+		// Closed by a reopen that failed last time: try once more.
+		if (pSf->pFile == nullptr && !SfReopen (pSf))
+		{
+			return false;
+		}
+
 		if (std::fseek (pSf->pFile, static_cast<long> (nStart), SEEK_SET) == 0
 		    && std::fread (pSf->pBlock, 1, nWant, pSf->pFile) == nWant)
 		{
@@ -630,7 +666,10 @@ extern "C"
 		for (unsigned nTry = 0; nTry < 2; nTry++)
 		{
 			s_nSfRetries++;
-			std::clearerr (pSf->pFile);
+			if (!SfReopen (pSf))
+			{
+				break;
+			}
 			size_t nGot = 0;
 			while (nGot < nWant)
 			{
@@ -649,7 +688,8 @@ extern "C"
 			}
 		}
 		MidiNote (LogError, "SoundFont: cannot read at offset %lld (%s)", nStart,
-			  std::feof (pSf->pFile) ? "file ends there" : "read error");
+			  pSf->pFile == nullptr ? "cannot open it again"
+			  : std::feof (pSf->pFile) ? "file ends there" : "read error");
 		return false;
 	}
 
@@ -664,6 +704,7 @@ extern "C"
 
 		TSfFile *pSf = new TSfFile {};
 		pSf->pFile = pFile;
+		std::snprintf (pSf->Path, sizeof pSf->Path, "%s", pPath);
 		pSf->pRaw = static_cast<u8 *> (std::malloc (SfBlockSize + 64));
 		if (pSf->pRaw == nullptr)
 		{
@@ -681,7 +722,8 @@ extern "C"
 	int default_fclose (void *pHandle)
 	{
 		TSfFile *pSf = static_cast<TSfFile *> (pHandle);
-		const int nResult = std::fclose (pSf->pFile) == 0 ? FLUID_OK : FLUID_FAILED;
+		const int nResult = pSf->pFile == nullptr || std::fclose (pSf->pFile) == 0
+				    ? FLUID_OK : FLUID_FAILED;
 		std::free (pSf->pRaw);
 		delete pSf;
 		return nResult;

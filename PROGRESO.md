@@ -395,6 +395,31 @@ Por hacer / propuesto:
 25. PR a Miguel Ángel con lo que le sirva.
 Futuro, proyecto aparte: el mismo frontend con DOSBox Pure.
 
+**Upstream .94-.98 (30-nov, usuario: traer 1-6) - HECHO, pendiente de placa.**
+1. Opciones del core: el core pregunta "dosbox_core_<clave>"; ni bare_coreopts
+   ni pad_map casaban nunca (los ciclos iban bien de casualidad; Start/Select
+   como teclas, 2/4 ejes y vkbd apagado NO llegaban).  bare_coreopts.h y su
+   prueba de upstream (KEY_PREFIX, ipx=true); bare_libretro quita el prefijo
+   para pad_map.  option_handling=disable de upstream NO: con "lock" (por
+   defecto) el .conf ya manda (se lee antes y bloquea la opción) y "disable"
+   impide al core poner joysticktype (con joysticktype=none en un dosbox.conf
+   viejo no habría joystick).  sd/dosbox.conf sin joysticktype.
+2. "Fotograma doble": aquí ya lo frena el metrónomo en cada frontera (12-nov);
+   traído sólo que el frontend entregue un informe pendiente antes de volver a
+   correr el emulador (un cambio de modo no se pisa).
+3. Governor: umbral de holgura proporcional al nivel de abajo, calor de un
+   nivel por lectura, return en reposo (sin diente de sierra), bajar sólo con
+   holgura (fuera la regla de 30 s); se conserva lo nuestro (calentamiento,
+   huecos de audio).  Pruebas de los dos en governor_test.
+4. SoundFont: tras un error de lectura se cierra y reabre (FR_DISK_ERR de
+   FatFs no se limpia con clearerr).
+5. IPX: ya lo teníamos (11-nov, nuestro bare_sdlnet con módem); traído sólo
+   ceder la CPU a la WiFi en envío y recepción UDP; [ipx] ipx=true en
+   dosbox.conf; README corregido (decía "no implementado").
+6. Log completo en SD:/bmdos.log (bare_logtee de upstream, boot.conf
+   log_file); BareLogSetTarget para que el paso a serie no se salte el espejo.
+No traído: su vídeo, su BM-DOS Setup, su red en el kernel, sus README/sd.
+
 **Bloq Mayús (usuario, 15-nov) - HECHO.**  El LED se encendía (es nuestro) y
 DOS escribía en minúsculas: en bios_keyboard.cpp CAN_USE_LOCK sólo se define
 con SDL >= 1.2.14 y el SDL falso de libretro dice 0, así que el core usaba el

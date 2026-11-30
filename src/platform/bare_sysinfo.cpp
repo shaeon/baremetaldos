@@ -293,11 +293,8 @@ constexpr unsigned EscalateFrames = 120;	// 2 s of overrun to climb
 // escalation at boot, which was .65f's attempt and did not hold.
 constexpr unsigned ComfortFrames = 600;	// 10 s of comfort to consider dropping
 
-// How long a level has to last before it may step down.  Two numbers: the
-// ordinary one, and a longer one for the case where there is no positive
-// evidence of comfort but also no overrun (see BareSysInfoGovernorTick).
+// How long a level has to last before comfort may step it down.
 constexpr u64 StepDownMicros = 15000000;	// 15 s
-constexpr u64 StepDownIdleMicros = 30000000;	// 30 s
 
 // How long the "nothing is presenting frames" state has to last before it costs
 // a level.  Short, because nothing is running: there is no work to be late for.
@@ -704,13 +701,33 @@ void BareSysInfoSetPerformance (void)
 	s_nLevel = nStart;
 	s_nLevelSince = NowMicros ();
 
-	CLogger::Get ()->Write (FromSysInfo, LogNotice,
-				"clock: %u MHz now, levels %u/%u/%u MHz, veto at %u C",
-				nNow / 1000000,
-				s_Levels[0].nHz / 1000000,
-				s_nLevels > 2 ? s_Levels[1].nHz / 1000000 : 0,
-				s_Levels[s_nLevels - 1].nHz / 1000000,
-				s_nVetoCelsius);
+	if (s_nLevels >= 3)
+	{
+		CLogger::Get ()->Write (FromSysInfo, LogNotice,
+					"clock: %u MHz now, levels %u/%u/%u MHz, veto at %u C",
+					nNow / 1000000,
+					s_Levels[0].nHz / 1000000,
+					s_Levels[1].nHz / 1000000,
+					s_Levels[2].nHz / 1000000,
+					s_nVetoCelsius);
+	}
+	else if (s_nLevels == 2)
+	{
+		CLogger::Get ()->Write (FromSysInfo, LogNotice,
+					"clock: %u MHz now, levels %u/%u MHz, veto at %u C",
+					nNow / 1000000,
+					s_Levels[0].nHz / 1000000,
+					s_Levels[1].nHz / 1000000,
+					s_nVetoCelsius);
+	}
+	else
+	{
+		CLogger::Get ()->Write (FromSysInfo, LogNotice,
+					"clock: %u MHz now, fixed %u MHz, veto at %u C",
+					nNow / 1000000,
+					s_Levels[0].nHz / 1000000,
+					s_nVetoCelsius);
+	}
 }
 
 void BareSysInfoSetCLIActivity (boolean bActive)
@@ -897,6 +914,11 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 			{
 				SetLevel (s_nLevel - 1, "pantalla quieta");
 			}
+
+			// Do not fall through to governor::Judge(): a 70 Hz prompt at
+			// 600 MHz looks like an overrun and would immediately climb back
+			// up, causing a sawtooth between levels on a static screen.
+			return;
 		}
 	}
 	else
@@ -969,13 +991,24 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 	// The real fix for "never comes down" is elsewhere - it was the level
 	// bookkeeping, see the step-down rule below - but this had to be honest
 	// first, otherwise the next person to read this would chase it again.
-	if (s_nTemperature != 0 && s_nTemperature >= s_nVetoCelsius && s_nLevel > 0)
+	// .95: step down at most one level per temperature refresh (RefreshMicros).
+	// Previously, hitting s_nVetoCelsius dropped 1800 -> 1500 on frame N and
+	// immediately 1500 -> 600 on frame N+1 (14 ms later) on the same cached
+	// reading.  Always return while hot so the governor never climbs back up
+	// into the veto either.
+	if (s_nTemperature != 0 && s_nTemperature >= s_nVetoCelsius)
 	{
-		SetLevel (s_nLevel - 1, "temperatura");
+		if (s_nLevel > 0 && NowMicros () - s_nLevelSince >= RefreshMicros)
+		{
+			SetLevel (s_nLevel - 1, "temperatura");
+		}
 		return;
 	}
 
-	const governor::TVerdict Verdict = governor::Judge (nFrameMicros, nBudgetMicros);
+	const unsigned nCurHz = s_Levels[s_nLevel].nHz;
+	const unsigned nLowerHz = s_nLevel > 0 ? s_Levels[s_nLevel - 1].nHz : 0;
+	const governor::TVerdict Verdict =
+		governor::Judge (nFrameMicros, nBudgetMicros, nCurHz, nLowerHz);
 	s_nLastVerdict = Verdict;
 
 	// The load, smoothed over about a second of frames (1/64 per frame), for
@@ -1042,22 +1075,22 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 	// Asymmetric on purpose, still: up in 2 s of overrun, down in 15 s of
 	// comfort.  A governor that flaps is worse than one that is a level too
 	// high, so down is slower - just not forbidden.
+	// .95: step down on sustained comfort only (projected load at the lower
+	// level stays under ComfortPercent, judged above).  The old "no overrun
+	// after 30 s" clause forced a step down during smooth 70 fps gameplay
+	// running at 78-88 % of budget, halving the Pi 3 clock (1200 -> 600 MHz)
+	// and dropping Pi 400 (1800 -> 1500 MHz) every 30 s like clockwork.
 	if (s_nLevel + 1 < s_nLevels && bSustainedOverrun)
 	{
 		SetLevel (s_nLevel + 1, "no llega");
 	}
-	else if (s_nLevel > 0 && nElapsed >= StepDownMicros)
+	else if (s_nLevel > 0 && nElapsed >= StepDownMicros
+		 && s_nComfortFrames >= ComfortFrames)
 	{
-		const boolean bComfortable = s_nComfortFrames >= ComfortFrames;
-		const boolean bNotOverrunning = s_nOverrunFrames == 0;
-
-		// Comfortable evidence, or a long enough window with no overrun at
-		// all.  The second clause is what covers a mode whose frames sit
-		// right at the budget (a 70 Hz text screen on the interpreter): it
-		// never looks "comfortable" and it never overruns either, and that
-		// used to be a permanent reason to stay at the top.
-		if ((bComfortable || (bNotOverrunning && nElapsed >= StepDownIdleMicros))
-		    && governor::MayStepDown (NowMicros (), s_nWarmUntil, s_nNoDownUntil))
+		// Upstream .95: only on comfort judged at the LOWER level (the
+		// proportional threshold above); and still not while a program warms
+		// up or soon after an audio gap (fork, governor_policy.h).
+		if (governor::MayStepDown (NowMicros (), s_nWarmUntil, s_nNoDownUntil))
 		{
 			SetLevel (s_nLevel - 1, "va holgado");
 		}

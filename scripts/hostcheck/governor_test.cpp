@@ -304,6 +304,55 @@ int main (void)
 		Expect (!ProgramStarted (0x2000, 0x2000, 0x1000), "el mismo PSP: nada");
 	}
 
+	// ----------------------------------------------------------------------
+	// .95: proportional comfort threshold across real Pi step-down ratios
+	// ----------------------------------------------------------------------
+	printf ("umbral de bajada proporcional (.95)\n");
+	{
+		// Bottom level or unspecified clocks keep ComfortPercent (75 %).
+		Expect (governor::ComfortThresholdPercent (0, 0) == 75,
+			"sin relojes mantiene 75 %");
+		Expect (governor::ComfortThresholdPercent (600000000, 0) == 75,
+			"en nivel inferior mantiene 75 %");
+
+		// Pi 3 (1200 -> 600 MHz, 2x cut): threshold is 37 %.
+		// Doom at fixed 6000 (10162 us / 14286 us = 71 %) or fixed 12000
+		// (11539 us / 14286 us = 80 %) must NOT look comfortable to drop to 600.
+		Expect (governor::ComfortThresholdPercent (1200000000, 600000000) == 37,
+			"Pi 3 1200->600: umbral 37 %");
+		Expect (governor::Judge (10162, 14286, 1200000000, 600000000) == governor::TVerdict::Borderline,
+			"Pi 3 Doom 71 % a 1200 MHz NO baja a 600 MHz");
+		Expect (governor::Judge (11539, 14286, 1200000000, 600000000) == governor::TVerdict::Borderline,
+			"Pi 3 Doom 80 % a 1200 MHz NO baja a 600 MHz");
+		Expect (governor::Judge (5000, 14286, 1200000000, 600000000) == governor::TVerdict::Slow,
+			"Pi 3 juego ligero 35 % a 1200 MHz si puede bajar a 600 MHz");
+
+		// Pi 4B (1500 -> 600 MHz, 2.5x cut): threshold is 30 %.
+		Expect (governor::ComfortThresholdPercent (1500000000, 600000000) == 30,
+			"Pi 4B 1500->600: umbral 30 %");
+		Expect (governor::Judge (4000, 14286, 1500000000, 600000000) == governor::TVerdict::Slow,
+			"Pi 4B carga 28 % baja a 600 MHz");
+		Expect (governor::Judge (5000, 14286, 1500000000, 600000000) == governor::TVerdict::Borderline,
+			"Pi 4B carga 35 % se queda en 1500 MHz");
+
+		// Pi 400 (1800 -> 1500 MHz): threshold is 62 %.
+		// Doom 1280x720 (11300 us / 14286 us = 79 %) must stay at 1800 MHz.
+		Expect (governor::ComfortThresholdPercent (1800000000, 1500000000) == 62,
+			"Pi 400 1800->1500: umbral 62 %");
+		Expect (governor::Judge (11300, 14286, 1800000000, 1500000000) == governor::TVerdict::Borderline,
+			"Pi 400 Doom 79 % a 1800 MHz NO baja a 1500 MHz");
+		Expect (governor::Judge (8500, 14286, 1800000000, 1500000000) == governor::TVerdict::Slow,
+			"Pi 400 carga 59 % a 1800 MHz baja suave a 1500 MHz");
+
+		// Pi 5 (2400 -> 1500 MHz): threshold is 46 %.
+		Expect (governor::ComfortThresholdPercent (2400000000, 1500000000) == 46,
+			"Pi 5 2400->1500: umbral 46 %");
+		Expect (governor::Judge (8000, 14286, 2400000000, 1500000000) == governor::TVerdict::Borderline,
+			"Pi 5 carga 56 % se queda en 2400 MHz");
+		Expect (governor::Judge (6400, 14286, 2400000000, 1500000000) == governor::TVerdict::Slow,
+			"Pi 5 carga 44 % baja suave a 1500 MHz");
+	}
+
 	printf ("\n");
 	if (s_nFailures != 0)
 	{

@@ -646,6 +646,7 @@ APP_SRCS := \
 	src/platform/bare_audio.cpp \
 	src/platform/bare_input.cpp \
 	src/platform/bare_thread.cpp \
+	src/platform/bare_logtee.cpp \
 	src/platform/bare_time.cpp \
 	src/platform/bare_fs.cpp \
 	src/platform/bare_sysinfo.cpp \
@@ -1373,8 +1374,10 @@ check-dynarec:
 # not pretend to have compared anything.
 ifneq ($(wildcard $(DOSBOX_DIR)/libretro/src/libretro_core_options.h),)
 COREOPTS_HDR = $(DOSBOX_DIR)/libretro/src/libretro_core_options.h
+COREOPTS_CPP = $(DOSBOX_DIR)/libretro/src/libretro_core_options.cpp
 else
 COREOPTS_HDR =
+COREOPTS_CPP =
 endif
 
 # The horizontal half of the image smoothing (ResampleRowBox in bare_video.cpp),
@@ -1541,6 +1544,16 @@ check-frames:
 # does not provide, and nothing before the cross build could have noticed.  What
 # is tested here is the *sequence* - fflush, then open, then f_sync, then close,
 # and what each failure means - not FatFs itself, which cannot run on the host.
+.PHONY: check-logtee
+check-logtee:
+	@sh scripts/hostcheck/setup.sh > /dev/null
+	@mkdir -p build
+	@$(HOST_CXX) -std=gnu++23 -O0 -Wall -Wextra -Wpedantic -Wshadow -Werror \
+		-I$(CURDIR)/scripts/hostcheck -I$(CURDIR)/src/platform \
+		-o build/logtee_test \
+		scripts/hostcheck/logtee_test.cpp src/platform/bare_logtee.cpp
+	@./build/logtee_test
+
 .PHONY: check-padmap
 check-padmap:
 	@mkdir -p build
@@ -1570,7 +1583,7 @@ check-coreopts:
 	@$(HOST_CXX) -std=gnu++23 -O0 -Wall -Wextra -Wpedantic -Wshadow \
 		-I$(CURDIR)/src/platform \
 		-o build/coreopts_test scripts/hostcheck/coreopts_test.cpp
-	@build/coreopts_test $(COREOPTS_HDR)
+	@build/coreopts_test $(COREOPTS_HDR) $(COREOPTS_CPP)
 
 # When this port is allowed to talk to the core about its game port, and where
 # the call sits in bare_libretro.cpp.  .61 put it before retro_load_game() and
@@ -1601,7 +1614,7 @@ check-dynarec-hook:
 # makes failure cheapest to read: the contract, then our kernel, then the
 # config parser.  This is the target to run before a cross build.
 check-host: check-platform check-kernel check-bootconf check-scaling check-dynarec \
-            check-coreopts check-resample check-storage check-padmap check-governor check-portorder \
+            check-coreopts check-resample check-storage check-logtee check-padmap check-governor check-portorder \
             check-dynarec-hook check-midi check-frames check-audio check-scale check-menu check-menu-text check-conf check-web check-keys check-pace check-update check-profile
 print-srcs:
 	@echo $(ALL_SRCS)

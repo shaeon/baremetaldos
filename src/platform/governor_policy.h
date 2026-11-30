@@ -44,23 +44,45 @@ namespace governor
 {
 
 // A frame that used more than 90 % of its budget has no margin: a faster clock
-// would help.  Under 75 % there is room, and the clock may come down.
+// would help.  Under ComfortPercent (scaled by the step-down ratio when moving
+// to a lower clock) there is room to step down without immediately overrunning.
 constexpr unsigned OverrunPercent = 90;
 constexpr unsigned ComfortPercent = 75;
 
-/// What one frame said about the machine.
+/// Effective comfort threshold (%) when stepping down from nCurHz to nLowerHz.
+/// A frame taking t at nCurHz will take roughly t * (nCurHz / nLowerHz) at
+/// nLowerHz, so stepping down is only safe while that projected cost stays
+/// below ComfortPercent: t / budget < ComfortPercent * (nLowerHz / nCurHz).
+/// When already at the bottom level (nLowerHz == 0 or nLowerHz >= nCurHz),
+/// returns ComfortPercent unchanged.
+constexpr unsigned ComfortThresholdPercent (unsigned nCurHz, unsigned nLowerHz)
+{
+	if (nCurHz == 0 || nLowerHz == 0 || nLowerHz >= nCurHz)
+	{
+		return ComfortPercent;
+	}
+
+	return static_cast<unsigned> (
+		static_cast<unsigned long long> (ComfortPercent) * nLowerHz / nCurHz);
+}
+
 /// What one frame said about the machine.
 enum class TVerdict
 {
-	Slow,		///< under ComfortPercent: there is room
-	Borderline,	///< between comfort and overrun: no evidence either way
+	Slow,		///< under the effective comfort threshold: there is room
+	Borderline,	///< between comfort and overrun: keep the current level
 	Overrun,	///< over the budget: a faster clock would help, if there is one
 };
 
 /// Judge one frame.  0 of budget means "no measurement", which is not a verdict:
 /// that case must be handled by the caller before it gets here (see the note in
 /// BareSysInfoGovernorTick - a governor with no measurement must not escalate).
-constexpr TVerdict Judge (unsigned nUsedMicros, unsigned nBudgetMicros)
+/// Optional nCurHz/nLowerHz scale the comfort threshold by nLowerHz / nCurHz so
+/// stepping down cannot drop into a level that will immediately overrun (e.g.
+/// Pi 3 stepping 1200 -> 600 MHz halves the clock, so 70 % load at 1200 MHz is
+/// 140 % at 600 MHz and is NOT comfortable).
+constexpr TVerdict Judge (unsigned nUsedMicros, unsigned nBudgetMicros,
+			  unsigned nCurHz = 0, unsigned nLowerHz = 0)
 {
 	if (nBudgetMicros == 0)
 	{
@@ -77,7 +99,7 @@ constexpr TVerdict Judge (unsigned nUsedMicros, unsigned nBudgetMicros)
 		return TVerdict::Overrun;
 	}
 
-	if (nPercent < ComfortPercent)
+	if (nPercent < ComfortThresholdPercent (nCurHz, nLowerHz))
 	{
 		return TVerdict::Slow;
 	}

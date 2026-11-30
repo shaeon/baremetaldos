@@ -195,18 +195,31 @@ static_assert (FINE_VALUE >= 0 && FINE_VALUE <= 9,
 // there is no other value, no key in /boot.conf and nothing on the panel.  One
 // less thing to explain and one less thing to get wrong.
 //
-// (The core does not even match this answer, which is its own quirk: the value
-// list for this option is built from ints whose toString() is empty, so no
-// frontend answer can match and CoreOptions::operator[] falls back to the option
-// default.  That default is 0, so the effect is exactly what this file means.)
+// (The core's option list in libretro_core_options.cpp defines `{ 0, "OFF" }`
+// and `CoreOptionValue(int)::toString()` produces `"0"` - matching it returns
+// `0`, which disables the override and leaves each video mode's native rate.)
 // ---------------------------------------------------------------------------
 // The table
 // ---------------------------------------------------------------------------
 
-/// The options this port answers.  The names are the core's keys verbatim
-/// (libretro_core_options.h, CORE_OPT_CPU_CYCLES_* and CORE_OPT_CORE_VGA_REFRESH);
-/// a typo here would silently fall through to the core default, so the test
-/// checks them one by one against the strings as written there.
+/// Prefix prepended by dosbox-core's `CoreOptions` constructor
+/// (`libretro_core_options.cpp`: `CoreOptions core_options { "dosbox_core_", ... }`,
+/// `CoreOptions.h`: `option.setKey(key_prefix_ + option.key())`).
+///
+/// `CoreOptions::operator[]` queries `RETRO_ENVIRONMENT_GET_VARIABLE` using the
+/// prefixed `option->key()` (e.g. `"dosbox_core_ipx"`), even though its error
+/// log prints the unprefixed lookup key (`"ipx"`).  Without matching this
+/// prefix, every single lookup silently fell through to the core's default
+/// (`ipx=false`, which tore down IPX and removed `Z:\IPXNET.COM` even when
+/// `dosbox.conf` had `ipx=true`).
+constexpr char KEY_PREFIX[] = "dosbox_core_";
+constexpr size_t KEY_PREFIX_LEN = sizeof KEY_PREFIX - 1;
+
+/// The options this port answers.  The suffixes are the core's keys verbatim
+/// (libretro_core_options.h, CORE_OPT_CPU_CYCLES_*, CORE_OPT_CORE_VGA_REFRESH
+/// and CORE_OPT_IPX); a typo here would silently fall through to the core
+/// default, so check-coreopts verifies both KEY_PREFIX against
+/// libretro_core_options.cpp and every suffix against libretro_core_options.h.
 ///
 /// Note that "vga_hz" is in this table as "0" on purpose: answering it is how
 /// the key name gets checked against the core, and "0" is the core's default, so
@@ -219,12 +232,25 @@ struct TVariable
 
 constexpr TVariable VARIABLES[] =
 {
+	// NOT option_handling = "disable" (upstream .98 answers it): the
+	// default, "lock", already lets dosbox.conf win - the core parses the
+	// .conf FIRST and locks every core option it sets to the .conf's value
+	// (libretro.cpp start_dosbox, setup.cpp -> sync_core_opts_to_conf) - and
+	// "disable" also stops the core from setting [joystick] joysticktype
+	// itself, which is how the pads become 2 or 4 axes (libretro_input.cpp):
+	// with "joysticktype=none" in an old dosbox.conf there would be no
+	// joystick at all, whatever boot.conf said.  Fork, 30-nov.
 	{ "cpu_cycles_mode",		"fixed" },
 	{ "cpu_cycles",			"2" },
 	{ "cpu_cycles_multiplier",	"10000" },
 	{ "cpu_cycles_fine",		"4" },
 	{ "cpu_cycles_multiplier_fine",	"1000" },
 	{ "vga_hz",			"0" },   // off: the core uses each mode's own rate
+	// IPX over UDP tunneling (C_IPX=1).  CoreOptionValue(bool)::toString()
+	// produces "true"/"false" (CoreOptionValue.h:153); without this entry
+	// libretro.cpp:875 overwrites [ipx] ipx= in dosbox.conf with "false" if
+	// [ipx] is omitted.
+	{ "ipx",			"true" },
 };
 
 constexpr unsigned VariableCount = sizeof VARIABLES / sizeof VARIABLES[0];
@@ -236,19 +262,21 @@ constexpr unsigned VariableCount = sizeof VARIABLES / sizeof VARIABLES[0];
 /// The value this port answers for one core option, or nullptr when the option
 /// is not ours to answer.
 ///
-/// Deliberately a linear scan over six entries: it runs during startup and is
-/// then never called again, and a std::map here would be a heap allocation
-/// before newlib's allocator is warm for no benefit.
+/// `pName` is the exact `retro_variable::key` passed by the core to
+/// `RETRO_ENVIRONMENT_GET_VARIABLE` (prefixed with `KEY_PREFIX`).
+/// Deliberately a linear scan over seven entries: it runs during startup and
+/// avoids heap allocations before newlib's allocator is warm.
 inline const char *Lookup (const char *pName)
 {
-	if (pName == nullptr)
+	if (pName == nullptr || strncmp (pName, KEY_PREFIX, KEY_PREFIX_LEN) != 0)
 	{
 		return nullptr;
 	}
 
+	const char *pSuffix = pName + KEY_PREFIX_LEN;
 	for (unsigned i = 0; i < VariableCount; i++)
 	{
-		if (strcmp (pName, VARIABLES[i].pName) == 0)
+		if (strcmp (pSuffix, VARIABLES[i].pName) == 0)
 		{
 			return VARIABLES[i].pValue;
 		}

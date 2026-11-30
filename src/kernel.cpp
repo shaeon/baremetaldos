@@ -92,6 +92,10 @@ CKernel::~CKernel (void)
 
 void CKernel::Cleanup (void)
 {
+	// The log mirror first: its last lines, then its file closed, so that the
+	// card flush below finds nothing of it still open.
+	BareLogClose ();
+
 	// ---------------------------------------------------------------------
 	// Flush the card before anything else
 	// ---------------------------------------------------------------------
@@ -448,6 +452,14 @@ boolean CKernel::Initialize (void)
 	// reported where it can still be read.
 	TBootConfig Config;
 	ReadBootConfig (&Config);
+
+	// The whole log on the card from here (boot.conf log_file, bare_logtee.h):
+	// the card is mounted and boot.conf says where.  Written between frames.
+	if (Config.bHaveLogFile)
+	{
+		BareLogOpen (Config.LogFile);
+	}
+
 	if (Config.Warning[0] != '\0')
 	{
 		Report ("%s", Config.Warning);
@@ -607,7 +619,7 @@ boolean CKernel::Initialize (void)
 	// goes to the serial port instead, where it has always been readable,
 	// and everything this port wants on screen goes through Report() and the
 	// status lines, which draw into the port's own pages.
-	mLogger.SetNewTarget (&mSerial);
+	BareLogSetTarget (&mSerial);	// behind the file mirror, if there is one
 
 	// newlib's stdout / stderr still go to circle-stdlib's console on the
 	// screen device, so a library that prints draws into page 1 - FluidSynth's
@@ -916,6 +928,7 @@ boolean CKernel::Initialize (void)
 			nMillis % 1000 / 10, nEntry / 1000, nEntry % 1000 / 10);
 	}
 	BootLogWrite ();		// again when the network and the clock arrive (Run)
+	BareLogFlush ();		// and the whole log so far, the boot included
 
 	// ---------------------------------------------------------------------
 	// .65e: the rate at the DOS prompt, and the 1800 MHz nobody asked for
@@ -1758,6 +1771,11 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 				}
 			}
 		}
+
+		// The log mirror writes what it has collected, when it is due (2 s
+		// old or the buffer 3/4 full): here, between frames, outside any
+		// card access.
+		BareLogTick ();
 
 		// Files put on the card from the web while DOS runs: DOSBox keeps
 		// the card's folders cached and would not see them until RESCAN.

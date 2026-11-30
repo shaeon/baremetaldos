@@ -58,7 +58,8 @@ What works today:
 | ARM clock governor, 600 MHz at the DOS prompt | works |
 | Status panel, screenshots, safe shutdown | works |
 | MIDI: MT-32 (Munt) and General MIDI (FluidSynth), rendered on core 1 | works when built with `scripts/build-midi-libs.sh` |
-| CD-ROM, networking, IPX, modem | not implemented |
+| CD-ROM and floppy images (`IMGMOUNT`) | works |
+| Networking: IPX over UDP (`IPXNET`) and a TCP modem on COM1/COM2 | implemented, not tested on the board |
 | Voodoo / 3dfx | not implemented |
 
 The emulated machine is a 486DX2-66 (23880 cycles) unless `dosbox.conf` says

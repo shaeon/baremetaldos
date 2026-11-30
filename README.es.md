@@ -57,7 +57,8 @@ Lo que funciona hoy:
 | Governor del reloj ARM, 600 MHz en el prompt de DOS | funciona |
 | Panel de estado, capturas de pantalla, apagado seguro | funciona |
 | MIDI: MT-32 (Munt) y General MIDI (FluidSynth), generados en el núcleo 1 | funciona si se compila con `scripts/build-midi-libs.sh` |
-| CD-ROM, red, IPX, módem | no implementado |
+| Imágenes de CD-ROM y disquete (`IMGMOUNT`) | funciona |
+| Red: IPX por UDP (`IPXNET`) y módem por TCP en COM1/COM2 | implementado, sin probar en placa |
 | Voodoo / 3dfx | no implementado |
 
 La máquina emulada es un 486DX2-66 (23880 ciclos) salvo que `dosbox.conf` diga

@@ -874,8 +874,22 @@ static bool BareEnvironment (unsigned cmd, void *data)
 		// wants for the other forty.
 		// The pads' options (15-nov) come first: the joystick type and the
 		// keys of Start and Select, from boot.conf and the menu (pad_map.h).
+		// The core asks with its own prefix ("dosbox_core_ipx"): pad_map.h
+		// knows the options by their bare names, bare_coreopts.h by the full
+		// key.  Until 30-nov neither table had the prefix, so NO answer of
+		// this port ever matched (found in upstream .94).
 		auto *pVar = static_cast<retro_variable *> (data);
-		const char *pValue = BareInputPadCoreOption (pVar != nullptr ? pVar->key : nullptr);
+		const char *pKey = pVar != nullptr ? pVar->key : nullptr;
+		if (pKey != nullptr && strncmp (pKey, bare_coreopts::KEY_PREFIX,
+						bare_coreopts::KEY_PREFIX_LEN) == 0)
+		{
+			pKey += bare_coreopts::KEY_PREFIX_LEN;
+		}
+		else
+		{
+			pKey = nullptr;
+		}
+		const char *pValue = BareInputPadCoreOption (pKey);
 		if (pValue == nullptr)
 		{
 			pValue = bare_coreopts::Lookup (pVar != nullptr ? pVar->key : nullptr);
@@ -1287,6 +1301,7 @@ void BareCoreRequestReboot (void)
 	// One frame's worth of time for the message to reach the display,
 	// then Circle's own reboot().  Not returnToEL2h(), not halt(): the
 	// point is to come back up, not to stop.
+	BareLogFlush ();	// the log's last lines, before the board goes
 	CTimer::SimpleMsDelay (200);
 	reboot ();
 }

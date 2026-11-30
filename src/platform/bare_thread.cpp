@@ -396,6 +396,23 @@ auto switchThread (const ThreadSwitchReason reason) -> ThreadSwitchReason
 
 	if (CScheduler::Get ()->GetCurrentTask () == s_pMainTask)
 	{
+		// A report already waiting (the emulator reached a boundary while the
+		// frontend was outside this function - a slow disk read, the pacer's
+		// wait): hand it over now, before running the emulator again.  Going
+		// round first could let the next boundary write over it, and a video
+		// mode change written over by a plain frame is a mode change the
+		// frontend never hears about.  From upstream .96 (their fix for the
+		// "double frame"; the rest of that fix is not needed here: the
+		// metronome at every boundary, below, already holds a driven frame to
+		// its time - the 12-nov fix for bd77).
+		if (s_bLastReasonValid)
+		{
+			const ThreadSwitchReason reason_reported = s_LastReason;
+			s_bLastReasonValid = FALSE;
+			s_LastReason = ThreadSwitchReason::None;
+			return reason_reported;
+		}
+
 		// ------------------------------------------------------------------
 		// The frontend is asking.  Give the CPU to the emulator task and get
 		// it back.  See the comment on s_bHandedOver for why there is no

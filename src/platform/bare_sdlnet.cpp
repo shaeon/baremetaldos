@@ -545,6 +545,39 @@ void SDLNet_UDP_Unbind (UDPsocket p, int nChannel)
 	}
 }
 
+// Yields for the network's own tasks around a UDP send or an empty receive
+// (upstream .94, measured there on a Pi 400).  Circle's WLAN driver takes a
+// lock - and every lock and unlock yields (p9proc.cpp) - so a WiFi frame needs
+// some 5 scheduler rounds to go out and 18 to come in off SDIO, plus one for
+// CNetTask to hand it to the socket.  IPX polls from the emulator task, in the
+// middle of a frame: in a heavy game, where the frame loop has no spare time
+// to yield, packets waited for the next frame or two each way.  A few rounds
+// here, capped in time, and an empty poll stays cheap (at most once every
+// 1.5 ms).
+namespace {
+
+constexpr unsigned UdpSendYields = 8;
+constexpr u64 UdpSendYieldMicros = 500;
+constexpr unsigned UdpRecvYields = 24;
+constexpr u64 UdpRecvEveryMicros = 1500;
+constexpr u64 UdpRecvYieldMicros = 500;
+u64 s_nLastUdpDrainMicros = 0;
+
+void UdpYield (unsigned nRounds, u64 nCapMicros)
+{
+	const u64 nStart = BareMicros ();
+	for (unsigned i = 0; i < nRounds; i++)
+	{
+		CScheduler::Get ()->Yield ();
+		if (BareMicros () - nStart >= nCapMicros)
+		{
+			break;
+		}
+	}
+}
+
+} // namespace
+
 int SDLNet_UDP_Send (UDPsocket p, int nChannel, UDPpacket *pPacket)
 {
 	if (p == nullptr || pPacket == nullptr || pPacket->len <= 0)
@@ -565,6 +598,10 @@ int SDLNet_UDP_Send (UDPsocket p, int nChannel, UDPpacket *pPacket)
 		}
 	}
 	pPacket->status = nSent != 0 ? pPacket->len : -1;
+	if (nSent != 0)
+	{
+		UdpYield (UdpSendYields, UdpSendYieldMicros);	// let it leave now
+	}
 	return nSent;
 }
 
@@ -577,8 +614,28 @@ int SDLNet_UDP_Recv (UDPsocket p, UDPpacket *pPacket)
 
 	CIPAddress From;
 	u16 nFromPort = 0;
-	const int n = p->pSocket->ReceiveFrom (pPacket->data, static_cast<unsigned> (pPacket->maxlen),
-					       MSG_DONTWAIT, &From, &nFromPort);
+	int n = p->pSocket->ReceiveFrom (pPacket->data, static_cast<unsigned> (pPacket->maxlen),
+					 MSG_DONTWAIT, &From, &nFromPort);
+	if (n == 0)
+	{
+		// Nothing yet: give the WLAN a full receive cycle, now and then.
+		const u64 nNow = BareMicros ();
+		if (nNow - s_nLastUdpDrainMicros >= UdpRecvEveryMicros)
+		{
+			s_nLastUdpDrainMicros = nNow;
+			for (unsigned i = 0; i < UdpRecvYields && n == 0; i++)
+			{
+				CScheduler::Get ()->Yield ();
+				n = p->pSocket->ReceiveFrom (pPacket->data,
+							     static_cast<unsigned> (pPacket->maxlen),
+							     MSG_DONTWAIT, &From, &nFromPort);
+				if (BareMicros () - nNow >= UdpRecvYieldMicros)
+				{
+					break;
+				}
+			}
+		}
+	}
 	if (n <= 0)
 	{
 		return n < 0 ? -1 : 0;

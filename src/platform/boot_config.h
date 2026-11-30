@@ -158,6 +158,11 @@ struct TBootConfig
 	// card that is finished, not for one being worked on.
 	char BootLog[8];		// "auto", "quiet", "off"
 
+	// A copy of Circle's whole log on the card (bare_logtee.h, from upstream
+	// .94): log_file = <path> (SD:/bmdos.log by default) or off.
+	bool bHaveLogFile;
+	char LogFile[64];
+
 	// Which core puts the picture on the screen while the emulator runs:
 	//
 	//   2  core 2 scales into a hidden page, flips and waits for vsync;
@@ -291,6 +296,8 @@ void ReadBootConfig (TBootConfig *pConfig)
 	pConfig->nCPUMaxMHz = 0;
 	strcpy (pConfig->Mode, "auto");
 	strcpy (pConfig->BootLog, "auto");
+	pConfig->bHaveLogFile = true;
+	strcpy (pConfig->LogFile, "SD:/bmdos.log");
 	pConfig->nVideoCore = 2;
 	pConfig->bVsync = true;
 	pConfig->bSharpScale = true;
@@ -402,6 +409,23 @@ void ReadBootConfig (TBootConfig *pConfig)
 				// 0 means "no ceiling": the governor builds its levels from
 				// whatever the firmware says the maximum is.
 				pConfig->nCPUMaxMHz = n;
+			}
+		}
+		else if (strcmp (pKey, "log_file") == 0)
+		{
+			if (strcmp (pValue, "off") == 0)
+			{
+				pConfig->bHaveLogFile = false;
+				pConfig->LogFile[0] = '\0';
+			}
+			else if (pValue[0] == '\0' || strlen (pValue) >= sizeof pConfig->LogFile)
+			{
+				BootConfigWarn (pConfig, "boot.conf: invalid log_file \"%s\"", pValue);
+			}
+			else
+			{
+				pConfig->bHaveLogFile = true;
+				strcpy (pConfig->LogFile, pValue);
 			}
 		}
 		else if (strcmp (pKey, "boot_log") == 0)

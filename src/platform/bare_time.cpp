@@ -47,11 +47,15 @@
 // (at your option) any later version.
 //
 #include "bare_env.h"
+#include "bare_logtee.h"
 
+#include <circle/device.h>
+#include <circle/devicenameservice.h>
 #include <circle/logger.h>
 #include <circle/timer.h>
 
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
 
 static const char FromTime[] = "time";
@@ -286,4 +290,185 @@ void BareLog (int nLevel, const char *pText)
 	}
 
 	BareVideoStatusPrint (pText);
+}
+
+// ---------------------------------------------------------------------------
+// File mirror of CLogger (SD:/dosbox.log)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+class CStdioLogSink : public TBareLogFileSink
+{
+public:
+	explicit CStdioLogSink (FILE *pFile)
+	:	m_pFile (pFile)
+	{
+	}
+
+	virtual int Write (const void *pBuffer, size_t nCount) override
+	{
+		if (m_pFile == nullptr || nCount == 0)
+		{
+			return 0;
+		}
+
+		const size_t nWritten = fwrite (pBuffer, 1, nCount, m_pFile);
+		if (nWritten != nCount)
+		{
+			return -1;
+		}
+
+		if (fflush (m_pFile) != 0)
+		{
+			return -1;
+		}
+
+		return static_cast<int> (nWritten);
+	}
+
+private:
+	FILE *m_pFile;
+};
+
+class CBareLogTeeDevice : public CDevice
+{
+public:
+	CBareLogTeeDevice (CDevice *pOrigTarget, CBareLogFile *pLogFile)
+	:	m_pOrigTarget (pOrigTarget),
+		m_pLogFile (pLogFile)
+	{
+	}
+
+	void DetachOriginalTarget (void)
+	{
+		m_pOrigTarget = nullptr;
+	}
+
+	void SetOriginalTarget (CDevice *pTarget)
+	{
+		m_pOrigTarget = pTarget;
+	}
+
+	virtual int Write (const void *pBuffer, size_t nCount) override
+	{
+		int nResult = static_cast<int> (nCount);
+		if (m_pOrigTarget != nullptr)
+		{
+			nResult = m_pOrigTarget->Write (pBuffer, nCount);
+		}
+
+		// Copy to RAM only; disk I/O runs exclusively from BareLogTick() /
+		// BareLogFlush() in CKernel, never from inside CLogger::Write().
+		if (m_pLogFile != nullptr)
+		{
+			m_pLogFile->Write (pBuffer, nCount);
+		}
+
+		return nResult;
+	}
+
+private:
+	CDevice *m_pOrigTarget;
+	CBareLogFile *m_pLogFile;
+};
+
+FILE *s_pLogStream = nullptr;
+CStdioLogSink *s_pLogSink = nullptr;
+CBareLogFile *s_pLogFile = nullptr;
+CBareLogTeeDevice *s_pLogTee = nullptr;
+CDevice *s_pOrigLogTarget = nullptr;
+
+} // namespace
+
+void BareLogOpen (const char *pPath)
+{
+	if (pPath == nullptr || *pPath == '\0' || s_pLogStream != nullptr)
+	{
+		return;
+	}
+
+	FILE *pFile = fopen (pPath, "w");
+	if (pFile == nullptr)
+	{
+		CLogger::Get ()->Write (FromTime, LogWarning,
+					"log: cannot open %s; staying on screen only", pPath);
+		return;
+	}
+
+	s_pLogStream = pFile;
+	s_pLogSink = new CStdioLogSink (s_pLogStream);
+	s_pLogFile = new CBareLogFile (s_pLogSink);
+	s_pOrigLogTarget = CLogger::Get ()->GetTarget ();
+	s_pLogTee = new CBareLogTeeDevice (s_pOrigLogTarget, s_pLogFile);
+
+	CLogger::Get ()->SetNewTarget (s_pLogTee);
+
+#ifndef DOSBOX_SNAPSHOT
+#define DOSBOX_SNAPSHOT "unknown"
+#endif
+	CLogger::Get ()->Write (FromTime, LogNotice,
+				"log: writing %s (BM-DOS %s)", pPath, DOSBOX_SNAPSHOT);
+}
+
+void BareLogSetTarget (CDevice *pTarget)
+{
+	// Fork: the kernel moves Circle's log from the console to the serial port
+	// once it owns the display (kernel.cpp).  With the file mirror on, the
+	// mirror stays in front: only what is behind it changes.
+	if (s_pLogTee != nullptr)
+	{
+		s_pLogTee->SetOriginalTarget (pTarget);
+		s_pOrigLogTarget = pTarget;
+		return;
+	}
+	CLogger::Get ()->SetNewTarget (pTarget);
+}
+
+void BareLogTick (void)
+{
+	if (s_pLogFile != nullptr)
+	{
+		const u32 nNowMillis = static_cast<u32> (BareMicros () / 1000ULL);
+		s_pLogFile->Tick (nNowMillis);
+	}
+}
+
+void BareLogFlush (void)
+{
+	if (s_pLogFile != nullptr)
+	{
+		s_pLogFile->FlushNow ();
+	}
+}
+
+void BareLogClose (void)
+{
+	if (s_pLogTee != nullptr)
+	{
+		CLogger::Get ()->SetNewTarget (s_pOrigLogTarget);
+		delete s_pLogTee;
+		s_pLogTee = nullptr;
+	}
+
+	s_pOrigLogTarget = nullptr;
+
+	if (s_pLogFile != nullptr)
+	{
+		s_pLogFile->FlushNow ();
+		delete s_pLogFile;
+		s_pLogFile = nullptr;
+	}
+
+	if (s_pLogSink != nullptr)
+	{
+		delete s_pLogSink;
+		s_pLogSink = nullptr;
+	}
+
+	if (s_pLogStream != nullptr)
+	{
+		fclose (s_pLogStream);
+		s_pLogStream = nullptr;
+	}
 }

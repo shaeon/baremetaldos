@@ -163,6 +163,22 @@ void    BareVideoStatusPrintColor (const char *pText, u32 nColor);
 ///\t   screen.  kernel.cpp.
 void    BareBootNote (const char *pText);
 
+/// \brief A copy of Circle's whole log in a file on the card (boot.conf
+///\t   log_file, SD:/bmdos.log by default), from upstream .94 (bare_logtee.h):
+///\t   the lines are copied to RAM as they are logged and written to the card
+///\t   only from BareLogTick / BareLogFlush, between frames - never from inside
+///\t   a log call, which the SD driver itself makes in the middle of a transfer.
+void    BareLogOpen (const char *pPath);
+/// \brief What the mirror passes the lines on to (the console, then the serial
+///\t   port); without the mirror, simply Circle's log target.
+class CDevice;
+void    BareLogSetTarget (CDevice *pTarget);
+/// \brief Once a frame: writes what is pending when 2 s old or 3/4 full.
+void    BareLogTick (void);
+/// \brief Writes what is pending now (before a reboot, a shutdown).
+void    BareLogFlush (void);
+void    BareLogClose (void);
+
 /// \brief TRUE while the overlay is drawing (i.e. the emulator has not taken
 ///\t   the screen yet, or the watchdog has taken it back).
 boolean BareVideoStatusIsEnabled (void);

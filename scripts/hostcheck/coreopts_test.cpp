@@ -56,13 +56,14 @@ static void TestArithmetic (void)
 	printf ("aritmetica\n");
 
 	// Read the five answered values back through the lookup, the same way the
-	// frontend does, and evaluate the core's expression with them.  Not with
-	// the constants: the point is that the *strings* add up.
-	const char *pMode = bare_coreopts::Lookup ("cpu_cycles_mode");
-	const char *pCoarse = bare_coreopts::Lookup ("cpu_cycles");
-	const char *pCoarseMul = bare_coreopts::Lookup ("cpu_cycles_multiplier");
-	const char *pFine = bare_coreopts::Lookup ("cpu_cycles_fine");
-	const char *pFineMul = bare_coreopts::Lookup ("cpu_cycles_multiplier_fine");
+	// frontend does (with the core's "dosbox_core_" key prefix), and evaluate
+	// the core's expression with them.  Not with the constants: the point is
+	// that the *strings* add up.
+	const char *pMode = bare_coreopts::Lookup ("dosbox_core_cpu_cycles_mode");
+	const char *pCoarse = bare_coreopts::Lookup ("dosbox_core_cpu_cycles");
+	const char *pCoarseMul = bare_coreopts::Lookup ("dosbox_core_cpu_cycles_multiplier");
+	const char *pFine = bare_coreopts::Lookup ("dosbox_core_cpu_cycles_fine");
+	const char *pFineMul = bare_coreopts::Lookup ("dosbox_core_cpu_cycles_multiplier_fine");
 
 	Expect (pMode != nullptr && strcmp (pMode, "fixed") == 0,
 		"mode is fixed (auto/max would make the figure a ceiling, not a speed)");
@@ -102,8 +103,8 @@ static void TestVgaHz (void)
 	// caught by the spelling test below) and the value is the core's own
 	// default, so answering it changes nothing.  Two assertions, because they
 	// are two different promises: the key is ours, and the value is inert.
-	const char *pAnswered = bare_coreopts::Lookup ("vga_hz");
-	Expect (pAnswered != nullptr, "vga_hz es una clave que este puerto responde");
+	const char *pAnswered = bare_coreopts::Lookup ("dosbox_core_vga_hz");
+	Expect (pAnswered != nullptr, "dosbox_core_vga_hz es una clave que este puerto responde");
 	Expect (pAnswered != nullptr && strcmp (pAnswered, "0") == 0,
 		"la respuesta es \"0\": el core usa la tasa de cada modo");
 
@@ -112,7 +113,7 @@ static void TestVgaHz (void)
 	// /boot.conf key as well; and the bug those produced was a build that said
 	// 60 in the table and paced at 0.  If a constant reappears here, this test
 	// is where it has to be noticed.
-	Expect (bare_coreopts::Lookup ("vga_hz_pin") == nullptr,
+	Expect (bare_coreopts::Lookup ("dosbox_core_vga_hz_pin") == nullptr,
 		"no hay segunda clave para fijar la tasa (ni constante, ni boot.conf)");
 
 	// The range is written down even though nothing sets it any more, because
@@ -194,6 +195,52 @@ static std::string ReadCoreKey (const char *pHeader, const char *pIdentifier)
 	return Result;
 }
 
+// Reads the key prefix string passed to `CoreOptions core_options { "<prefix>",`
+// in libretro_core_options.cpp.
+static std::string ReadCorePrefix (const char *pSource)
+{
+	FILE *pFile = fopen (pSource, "r");
+	if (pFile == nullptr)
+	{
+		return "";
+	}
+
+	std::string Result;
+	char Line[512];
+	bool bInCtor = false;
+
+	while (fgets (Line, sizeof Line, pFile) != nullptr)
+	{
+		std::string Text (Line);
+		if (!bInCtor)
+		{
+			if (Text.find ("CoreOptions core_options") != std::string::npos)
+			{
+				bInCtor = true;
+			}
+			else
+			{
+				continue;
+			}
+		}
+
+		size_t nQuote = Text.find ('"');
+		if (nQuote == std::string::npos)
+		{
+			continue;
+		}
+		size_t nEnd = Text.find ('"', nQuote + 1);
+		if (nEnd != std::string::npos)
+		{
+			Result = Text.substr (nQuote + 1, nEnd - nQuote - 1);
+		}
+		break;
+	}
+
+	fclose (pFile);
+	return Result;
+}
+
 static void TestAgainstCore (int argc, char **argv)
 {
 	printf ("claves contra el core\n");
@@ -205,8 +252,26 @@ static void TestAgainstCore (int argc, char **argv)
 	}
 
 	const char *pHeader = argv[1];
+	std::string Prefix = bare_coreopts::KEY_PREFIX;
 
-	// The core's identifier -> the key this port answers, in that order.
+	if (argc >= 3)
+	{
+		const std::string CorePrefix = ReadCorePrefix (argv[2]);
+		char Msg[200];
+		snprintf (Msg, sizeof Msg, "CoreOptions key prefix is \"%s\" in the core and \"%s\" here",
+			  CorePrefix.c_str (), bare_coreopts::KEY_PREFIX);
+		Expect (!CorePrefix.empty () && CorePrefix == bare_coreopts::KEY_PREFIX, Msg);
+		if (!CorePrefix.empty ())
+		{
+			Prefix = CorePrefix;
+		}
+	}
+	else
+	{
+		printf ("  OMITIDO  no se ha pasado libretro_core_options.cpp; prefijo no comprobado\n");
+	}
+
+	// The core's identifier -> the key suffix this port answers, in that order.
 	static const struct { const char *pIdentifier; const char *pAnswered; } Map[] =
 	{
 		{ "CORE_OPT_CPU_CYCLES_MODE",		"cpu_cycles_mode"	},
@@ -215,6 +280,7 @@ static void TestAgainstCore (int argc, char **argv)
 		{ "CORE_OPT_CPU_CYCLES_FINE",		"cpu_cycles_fine"	},
 		{ "CORE_OPT_CPU_CYCLES_MULTIPLIER_FINE",	"cpu_cycles_multiplier_fine" },
 		{ "CORE_OPT_CORE_VGA_REFRESH",		"vga_hz"		},
+		{ "CORE_OPT_IPX",			"ipx"			},
 	};
 
 	unsigned nChecked = 0;
@@ -230,12 +296,15 @@ static void TestAgainstCore (int argc, char **argv)
 			continue;
 		}
 
+		const std::string FullKey = Prefix + Key;
 		char Msg[200];
-		snprintf (Msg, sizeof Msg, "%s is \"%s\" in the core and \"%s\" here",
-			  Entry.pIdentifier, Key.c_str (), Entry.pAnswered);
-		Expect (Key == Entry.pAnswered, Msg);
+		snprintf (Msg, sizeof Msg, "%s -> \"%s\" matches Lookup",
+			  Entry.pIdentifier, FullKey.c_str ());
+		const bool bOk = Key == Entry.pAnswered
+			      && bare_coreopts::Lookup (FullKey.c_str ()) != nullptr;
+		Expect (bOk, Msg);
 
-		if (Key == Entry.pAnswered)
+		if (bOk)
 		{
 			nChecked++;
 		}
@@ -253,16 +322,33 @@ static void TestFence (void)
 {
 	printf ("la valla\n");
 
+	// Fork: option_handling is left to the core ("lock"): dosbox.conf still
+	// wins, and the core keeps setting joysticktype itself for the pads.
+	Expect (bare_coreopts::Lookup ("dosbox_core_option_handling") == nullptr,
+		"dosbox_core_option_handling no se responde (\"lock\": dosbox.conf manda y el core pone joysticktype)");
+
+	const char *pIpx = bare_coreopts::Lookup ("dosbox_core_ipx");
+	Expect (pIpx != nullptr && strcmp (pIpx, "true") == 0,
+		"dosbox_core_ipx es respondida como \"true\" (CoreOptionValue(bool)::toString)");
+
+	// Unprefixed keys are NOT what libretro sends (CoreOptions prepends
+	// "dosbox_core_").  Rejecting them here catches the exact bug that hid
+	// IPXNET until .86.
+	Expect (bare_coreopts::Lookup ("ipx") == nullptr,
+		"unprefixed ipx is rejected (libretro always sends dosbox_core_ipx)");
+	Expect (bare_coreopts::Lookup ("cpu_cycles_mode") == nullptr,
+		"unprefixed cpu_cycles_mode is rejected");
+
 	// Everything else has to fall through to "not ours", or the port would be
 	// answering options it knows nothing about.
-	Expect (bare_coreopts::Lookup ("cpu_core") == nullptr,
+	Expect (bare_coreopts::Lookup ("dosbox_core_cpu_core") == nullptr,
 		"cpu_core is not answered here (the core's own default is wanted)");
 	Expect (bare_coreopts::Lookup ("") == nullptr, "the empty name is not answered");
-	Expect (bare_coreopts::Lookup ("cpu_cycles_mode_x") == nullptr,
+	Expect (bare_coreopts::Lookup ("dosbox_core_cpu_cycles_mode_x") == nullptr,
 		"a near miss of a real key is not answered");
-	Expect (bare_coreopts::Lookup ("vga_hz_x") == nullptr,
+	Expect (bare_coreopts::Lookup ("dosbox_core_vga_hz_x") == nullptr,
 		"a near miss of vga_hz is not answered");
-	Expect (bare_coreopts::Lookup ("vga_refresh") == nullptr,
+	Expect (bare_coreopts::Lookup ("dosbox_core_vga_refresh") == nullptr,
 		"the option's description is not its key: vga_refresh is not answered");
 	Expect (bare_coreopts::Lookup (nullptr) == nullptr, "nullptr is not answered");
 }
