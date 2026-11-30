@@ -112,5 +112,10 @@ otg_mode=1
 
 [pi5]
 kernel=kernel_2712.img
-#framebuffer_depth=32
-#framebuffer_ignore_alpha=1
+# The Pi 5's firmware does not take the colour depth the kernel asks for: it
+# keeps its own (24 bits) unless told here, and BM-DOS draws 32-bit pixels -
+# without these two lines the picture comes out stretched, doubled and with the
+# logo smeared across the top-left corner (a Pi 5, 30-nov: pitch 3840 for 1280
+# pixels, 3 bytes each).
+framebuffer_depth=32
+framebuffer_ignore_alpha=1

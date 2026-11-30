@@ -910,32 +910,23 @@ boolean BareVideoInit (unsigned nWidth, unsigned nHeight)
 	// page would be writing past the end of the buffer if it was not.
 	BareVideoFill (0x00000000);
 
-	// --- .72 probes: what the firmware actually gave us --------------------
-	// .71 wrote these two with CLogger::Write() and nobody ever saw them: the
-	// logger's target is Circle's console, which is a *different* frame buffer
-	// from this one (that is the whole reason the boot log appears on top of the
-	// picture).  A probe that goes to the log of the layer you are debugging is
-	// not a probe.  They go through the status overlay now, which writes here:
-	//
-	//   "fb: virtual Wx2H"         -> the firmware granted the second page
-	//   "fb: virtual WxH"          -> it granted one page only
-	//   "fb: size < pitch*H"       -> the buffer cannot hold the mode asked for
-	//
-	// They are temporary and come out once the mode change is settled.
+	// What the firmware actually gave: into the log (bmdos.log on the card),
+	// no longer on the screen - those two .72 probe lines were drawn over the
+	// boot screen's header.  And the one thing this port cannot draw with:
+	// a frame buffer that is not 32 bits per pixel.  Circle does not read the
+	// depth back from the firmware (CBcmFrameBuffer keeps the one it asked for),
+	// but the pitch gives it away: a Pi 5 without framebuffer_depth=32 in
+	// config.txt answered pitch 3840 for 1280 pixels - 3 bytes each.
+	CLogger::Get ()->Write (FromVideo, LogNotice, "fb: real %ux%u pitch %u size %u, virtual %ux%u",
+				s_nModeWidth, s_nModeHeight, s_pFrameBuffer->GetPitch (),
+				static_cast<unsigned> (s_pFrameBuffer->GetSize ()),
+				s_pFrameBuffer->GetVirtWidth (), s_pFrameBuffer->GetVirtHeight ());
+	if (s_pFrameBuffer->GetPitch () < s_nModeWidth * 4)
 	{
-		char Probe[96];
-
-		snprintf (Probe, sizeof Probe, "fb: real %ux%u pitch %u size %u",
-			  s_nModeWidth, s_nModeHeight,
-			  s_pFrameBuffer->GetPitch (),
-			  static_cast<unsigned> (s_pFrameBuffer->GetSize ()));
-		BareVideoStatusPrint (Probe);
-
-		snprintf (Probe, sizeof Probe, "fb: virtual %ux%u vb %u",
-			  s_pFrameBuffer->GetVirtWidth (),
-			  s_pFrameBuffer->GetVirtHeight (),
-			  s_nModeHeight * 2);
-		BareVideoStatusPrint (Probe);
+		CLogger::Get ()->Write (FromVideo, LogError,
+					"fb: %u bytes per pixel, not 4: the picture will be garbage - "
+					"put framebuffer_depth=32 in config.txt (Pi 5: section [pi5])",
+					s_pFrameBuffer->GetPitch () / (s_nModeWidth != 0 ? s_nModeWidth : 1));
 	}
 
 	return TRUE;

@@ -395,6 +395,15 @@ Por hacer / propuesto:
 25. PR a Miguel Ángel con lo que le sirva.
 Futuro, proyecto aparte: el mismo frontend con DOSBox Pure.
 
+**Pi 5 (usuario, 30-nov, fotos) - HECHO, pendiente de placa.**  Imagen estirada,
+duplicada y logo emborronado arriba a la izquierda: el firmware de la Pi 5 dio
+pitch 3840 para 1280 px (24 bpp) y nosotros pintamos 32 bpp; Circle no relee la
+profundidad.  sd/config.txt [pi5]: framebuffer_depth=32 y
+framebuffer_ignore_alpha=1 (estaban comentadas, como en el config de Circle).
+bare_video: las sondas "fb:" van al log (se pintaban sobre la cabecera) y un
+error claro si el pitch no da 4 bytes por píxel.  Antes, la tarjeta no
+arrancaba: partición 0x07 (exFAT); el firmware sólo arranca FAT32.
+
 **Upstream .94-.98 (30-nov, usuario: traer 1-6) - HECHO, pendiente de placa.**
 1. Opciones del core: el core pregunta "dosbox_core_<clave>"; ni bare_coreopts
    ni pad_map casaban nunca (los ciclos iban bien de casualidad; Start/Select
