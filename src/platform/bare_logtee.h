@@ -66,6 +66,10 @@ public:
 	/// \brief Flush any buffered bytes immediately (safe boot milestones / shutdown).
 	void FlushNow (void);
 
+	/// \brief Drop pending RAM bytes without writing them (used when Setup
+	///        disables logging and deletes the new boot's log file).
+	void Discard (void);
+
 	/// \return Number of write calls dropped because the buffer filled or the sink failed.
 	unsigned GetLinesLost (void) const { return m_nLinesLost; }
 
@@ -88,6 +92,7 @@ private:
 
 	unsigned m_nLinesLost;
 	boolean m_bFileHealthy;
+	boolean m_bFlushing;
 };
 
 #endif

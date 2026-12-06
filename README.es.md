@@ -17,7 +17,8 @@ compila para la Pi 3, la familia Pi 4 (incluidas la 400 y la CM4) y la Pi 5.
 
 - [Qué es](#qué-es)
 - [Hardware](#hardware)
-- [Inicio rápido](#inicio-rápido)
+- [Inicio rápido (sin compilar)](#inicio-rápido-sin-compilar)
+- [Inicio rápido (compilando)](#inicio-rápido-compilando)
 - [Entorno de compilación](#entorno-de-compilación)
 - [Compilar en GitHub](#compilar-en-github)
 - [Compilar desde cero](#compilar-desde-cero)
@@ -92,7 +93,26 @@ Aparte de la placa:
 
 Probado en una **Raspberry Pi 400** con una pantalla HDMI de 1080p.
 
-## Inicio rápido
+## Inicio rápido (sin compilar)
+
+1. Descarga `BM-DOS-<versión>-sd.zip` de las
+   [releases](https://github.com/shaeon/baremetaldos/releases) (o, de una
+   compilación concreta, del artefacto de su ejecución en la pestaña Actions).
+   Sirve para Pi 3, Pi 4/400/CM4 y Pi 5/500/CM5.
+2. Formatea una microSD en **FAT32** (no exFAT: el firmware de la Pi no arranca
+   desde exFAT). Con tarjetas de más de 32 GB Windows no ofrece FAT32: usa
+   Raspberry Pi Imager ("Erase"), guiformat o Rufus.
+3. **Descomprime** el zip y **copia su contenido** a la raíz de la tarjeta. Es un
+   conjunto de ficheros, no una imagen de disco: no lo grabes con Imager ni con
+   balenaEtcher.
+4. Copia tus juegos a la carpeta `dos/` (es la unidad `C:`), pon la tarjeta en la
+   Pi, conecta HDMI y un teclado USB y enciende. **SUPR** o **F2** al arrancar
+   abre el SETUP; **Ctrl+F9** apaga con seguridad antes de cortar la corriente.
+
+Las versiones siguientes se instalan desde el propio SETUP (Sistema,
+Actualización), que conserva tu configuración y no toca `dos/`.
+
+## Inicio rápido (compilando)
 
 Si la máquina ya está preparada:
 

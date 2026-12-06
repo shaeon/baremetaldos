@@ -17,7 +17,8 @@ Pi 4 family (including the 400 and the CM4) and the Pi 5.
 
 - [What it is](#what-it-is)
 - [Hardware](#hardware)
-- [Quick start](#quick-start)
+- [Quick start (no compiling)](#quick-start-no-compiling)
+- [Quick start (building)](#quick-start-building)
 - [Build environment](#build-environment)
 - [Building on GitHub](#building-on-github)
 - [Building from scratch](#building-from-scratch)
@@ -92,7 +93,25 @@ Beyond the board:
 
 Tested on a **Raspberry Pi 400** with a 1080p HDMI panel.
 
-## Quick start
+## Quick start (no compiling)
+
+1. Download `BM-DOS-<version>-sd.zip` from the
+   [releases](https://github.com/shaeon/baremetaldos/releases) (or, for one
+   particular build, the artifact of its run in the Actions tab). It runs on the
+   Pi 3, Pi 4/400/CM4 and Pi 5/500/CM5.
+2. Format a microSD card as **FAT32** (not exFAT: the Pi's firmware does not boot
+   from exFAT). Windows offers no FAT32 above 32 GB: use Raspberry Pi Imager
+   ("Erase"), guiformat or Rufus.
+3. **Unzip** it and **copy its contents** to the root of the card. It is a set of
+   files, not a disk image: do not write it with Imager or balenaEtcher.
+4. Copy your games into `dos/` (that is drive `C:`), put the card in the Pi,
+   connect HDMI and a USB keyboard and power on. **DEL** or **F2** at boot opens
+   the SETUP; **Ctrl+F9** shuts down safely before you cut the power.
+
+Later versions install from the SETUP itself (Sistema, Actualización), which
+keeps your configuration and never touches `dos/`.
+
+## Quick start (building)
 
 If everything is already set up on this machine:
 

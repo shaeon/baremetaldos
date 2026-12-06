@@ -57,6 +57,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <unistd.h>
 
 static const char FromTime[] = "time";
 static const char FromCore[] = "core";
@@ -255,6 +256,7 @@ void BareLog (int nLevel, const char *pText)
 
 		static char Key[MaxKeys][96];
 		static unsigned nKeys = 0;
+		static unsigned nNextSlot = 0;
 		static const char *pLast = nullptr;
 
 		if (pLast != nullptr && strcmp (pLast, pText) == 0)
@@ -279,14 +281,18 @@ void BareLog (int nLevel, const char *pText)
 			return;
 		}
 
+		// Ring buffer of the 8 most recent distinct messages so deduplication
+		// keeps working after the first 8 distinct lines instead of pinning
+		// pLast to stale Key[7].
+		const unsigned nSlot = nNextSlot;
+		strncpy (Key[nSlot], pText, sizeof Key[0] - 1);
+		Key[nSlot][sizeof Key[0] - 1] = '\0';
 		if (nKeys < MaxKeys)
 		{
-			strncpy (Key[nKeys], pText, sizeof Key[0] - 1);
-			Key[nKeys][sizeof Key[0] - 1] = '\0';
 			nKeys++;
 		}
-
-		pLast = Key[nKeys - 1];
+		nNextSlot = (nNextSlot + 1u) % MaxKeys;
+		pLast = Key[nSlot];
 	}
 
 	BareVideoStatusPrint (pText);
@@ -320,6 +326,14 @@ public:
 		}
 
 		if (fflush (m_pFile) != 0)
+		{
+			return -1;
+		}
+
+		// Commit the FatFs directory entry and dirty cluster to SD (in
+		// circle-newlib libgloss/circle/io.cpp, fsync() calls f_sync()) so
+		// SD:/dosbox.log is never left at 0 bytes after a crash or power cut.
+		if (fsync (fileno (m_pFile)) != 0)
 		{
 			return -1;
 		}
@@ -378,6 +392,53 @@ CStdioLogSink *s_pLogSink = nullptr;
 CBareLogFile *s_pLogFile = nullptr;
 CBareLogTeeDevice *s_pLogTee = nullptr;
 CDevice *s_pOrigLogTarget = nullptr;
+char s_LogPath[64] = "";
+
+// Build an 8.3-friendly backup path next to pPath (e.g. "SD:/dosbox.log" ->
+// "SD:/dosbox.bak") and rotate the previous boot's log only if it exists and
+// is non-empty (so a 0-byte log never overwrites a good .bak).
+void RotatePreviousLog (const char *pPath)
+{
+	FILE *pOld = fopen (pPath, "rb");
+	if (pOld == nullptr)
+	{
+		return;
+	}
+
+	long nSize = 0;
+	if (fseek (pOld, 0, SEEK_END) == 0)
+	{
+		nSize = ftell (pOld);
+	}
+	fclose (pOld);
+
+	if (nSize <= 0)
+	{
+		return;
+	}
+
+	char BakPath[72];
+	const char *pSlash = strrchr (pPath, '/');
+	const char *pColon = strrchr (pPath, ':');
+	const char *pBase  = pSlash != nullptr ? pSlash + 1
+			   : (pColon != nullptr ? pColon + 1 : pPath);
+	const char *pDot   = strrchr (pBase, '.');
+	const size_t nStem = pDot != nullptr
+			   ? static_cast<size_t> (pDot - pPath)
+			   : strlen (pPath);
+	if (nStem + 5 > sizeof BakPath)
+	{
+		return;
+	}
+
+	memcpy (BakPath, pPath, nStem);
+	memcpy (BakPath + nStem, ".bak", 5);
+
+	// FatFs f_rename() returns FR_EXIST when the destination already exists
+	// (checked in libgloss/circle/rename.cpp), so remove the old .bak first.
+	(void) remove (BakPath);
+	(void) rename (pPath, BakPath);
+}
 
 } // namespace
 
@@ -388,6 +449,8 @@ void BareLogOpen (const char *pPath)
 		return;
 	}
 
+	RotatePreviousLog (pPath);
+
 	FILE *pFile = fopen (pPath, "w");
 	if (pFile == nullptr)
 	{
@@ -395,6 +458,9 @@ void BareLogOpen (const char *pPath)
 					"log: cannot open %s; staying on screen only", pPath);
 		return;
 	}
+
+	strncpy (s_LogPath, pPath, sizeof s_LogPath - 1);
+	s_LogPath[sizeof s_LogPath - 1] = '\0';
 
 	s_pLogStream = pFile;
 	s_pLogSink = new CStdioLogSink (s_pLogStream);
@@ -470,5 +536,26 @@ void BareLogClose (void)
 	{
 		fclose (s_pLogStream);
 		s_pLogStream = nullptr;
+	}
+
+	s_LogPath[0] = '\0';
+}
+
+void BareLogDiscard (void)
+{
+	char PathToRemove[64];
+	strncpy (PathToRemove, s_LogPath, sizeof PathToRemove - 1);
+	PathToRemove[sizeof PathToRemove - 1] = '\0';
+
+	if (s_pLogFile != nullptr)
+	{
+		s_pLogFile->Discard ();
+	}
+
+	BareLogClose ();
+
+	if (PathToRemove[0] != '\0')
+	{
+		(void) remove (PathToRemove);
 	}
 }

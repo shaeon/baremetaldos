@@ -43,6 +43,7 @@
 #include <circle/sound/i2ssoundbasedevice.h>
 #include <circle/sound/pwmsoundbasedevice.h>
 #include <circle/sound/soundbasedevice.h>
+#include <circle/timer.h>
 #include <circle/util.h>
 
 static const char FromAudio[] = "audio";
@@ -82,6 +83,37 @@ constexpr unsigned QueueMsecs = 120;
 // HDMI needs chunk sizes that are a multiple of 384 words (stereo samples).
 constexpr unsigned ChunkSize = 384 * 8;
 
+// Stop the DMA and wait (250 ms at most) until it has really stopped before
+// deleting the device: Circle's CDMASoundBuffers destructor asserts that the
+// DMA is neither running nor being cancelled, and delete right after Cancel ()
+// stopped the board there - on a DOS restart, or right before the card flush
+// at shutdown (upstream .103).
+void StopAndDeleteDevice (CSoundBaseDevice *pDevice, const char *pName)
+{
+	if (pDevice == nullptr)
+	{
+		return;
+	}
+
+	pDevice->Cancel ();
+
+	const u64 nDeadline = BareMicros () + 250000ULL;
+	while (pDevice->IsActive () && BareMicros () < nDeadline)
+	{
+		CTimer::SimpleMsDelay (1);
+	}
+
+	if (!pDevice->IsActive ())
+	{
+		delete pDevice;
+	}
+	else
+	{
+		CLogger::Get ()->Write (FromAudio, LogWarning,
+					"%s: still active after cancel, not deleted", pName);
+	}
+}
+
 // Take the first device that can actually be started, not the first that can
 // be constructed.  An HDMI device on a display with no audio path constructs
 // happily and then never leaves silence, so the test has to be Start().
@@ -112,8 +144,7 @@ void TryDevice (CSoundBaseDevice *pDevice, const char *pName)
 	{
 		CLogger::Get ()->Write (FromAudio, LogWarning,
 					"%s: cannot start", pName);
-		pDevice->Cancel ();
-		delete pDevice;
+		StopAndDeleteDevice (pDevice, pName);
 		return;
 	}
 
@@ -159,21 +190,35 @@ boolean BareAudioInit (unsigned nSampleRate, CInterruptSystem *pInterrupt)
 
 	// boot.conf audio_out = jack: the jack first, HDMI as the fallback;
 	// otherwise HDMI first.  I2S last either way.
+	//
+	// Each fallback is only built if the ones before it failed: the PWM and
+	// I2S devices set up GPIO pins and clocks in their constructors, so
+	// building them when HDMI has already won touched hardware nobody uses
+	// (upstream .103).
 	if (s_bPreferJack)
 	{
 		TryDevice (new CPWMSoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
 			   "PWM (jack)");
-		TryDevice (new CHDMISoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
-			   "HDMI");
+		if (s_pSound == nullptr)
+		{
+			TryDevice (new CHDMISoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
+				   "HDMI");
+		}
 	}
 	else
 	{
 		TryDevice (new CHDMISoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
 			   "HDMI");
-		TryDevice (new CPWMSoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
-			   "PWM (jack)");
+		if (s_pSound == nullptr)
+		{
+			TryDevice (new CPWMSoundBaseDevice (pInterrupt, nSampleRate, ChunkSize),
+				   "PWM (jack)");
+		}
 	}
-	TryDevice (new CI2SSoundBaseDevice (pInterrupt, nSampleRate, ChunkSize, FALSE), "I2S");
+	if (s_pSound == nullptr)
+	{
+		TryDevice (new CI2SSoundBaseDevice (pInterrupt, nSampleRate, ChunkSize, FALSE), "I2S");
+	}
 
 	if (s_pSound == nullptr)
 	{
@@ -193,8 +238,7 @@ void BareAudioDeinit (void)
 {
 	if (s_pSound != nullptr)
 	{
-		s_pSound->Cancel ();
-		delete s_pSound;
+		StopAndDeleteDevice (s_pSound, "sound device");
 		s_pSound = nullptr;
 	}
 }

@@ -130,6 +130,61 @@ int main (void)
 		Check (Log.IsFileHealthy () == FALSE, "sink nulo informa no sano");
 	}
 
+	// 6. Re-entrant Write() from inside sink->Write() (e.g. CEMMCDevice retry
+	//    warning during an SD flush) must neither mark the file unhealthy nor
+	//    drop the newly logged bytes.
+	{
+		class CReentrantSink : public TBareLogFileSink
+		{
+		public:
+			CReentrantSink (void) : m_pOwner (nullptr), m_bInjected (false) {}
+
+			virtual int Write (const void *pBuffer, size_t nCount) override
+			{
+				m_Data.append (static_cast<const char *> (pBuffer), nCount);
+				if (!m_bInjected && m_pOwner != nullptr)
+				{
+					m_bInjected = true;
+					m_pOwner->Write ("emmc: retry\n", 12);
+					m_pOwner->FlushNow (); // nested flush must be a safe no-op
+				}
+				return static_cast<int> (nCount);
+			}
+
+			CBareLogFile *m_pOwner;
+			bool m_bInjected;
+			std::string m_Data;
+		};
+
+		CReentrantSink Sink;
+		CBareLogFile Log (&Sink);
+		Sink.m_pOwner = &Log;
+
+		Log.Write ("before\n", 7);
+		Log.FlushNow ();
+		Check (Log.IsFileHealthy () == TRUE, "Write() reentrante durante Flush() mantiene sano el log");
+		Check (Log.GetPending () == 12, "bytes reentrantes conservados pendientes tras el primer Flush()");
+		Check (Sink.m_Data == "before\n", "primer Flush() escribio exactamente el bloque inicial");
+
+		Log.FlushNow ();
+		Check (Log.GetPending () == 0, "segundo Flush() vacia los bytes reentrantes");
+		Check (Sink.m_Data == "before\nemmc: retry\n", "contenido completo tras ambos flushes");
+	}
+
+	// 7. Discard() drops pending RAM bytes without ever touching the sink
+	//    (used when Setup disables logging and removes the current boot log).
+	{
+		CRecordingSink Sink;
+		{
+			CBareLogFile Log (&Sink);
+			Log.Write ("aborted boot\n", 13);
+			Log.Discard ();
+			Check (Log.GetPending () == 0, "Discard() vacia los bytes pendientes");
+			Log.FlushNow ();
+		} // destructor must not flush either
+		Check (Sink.m_nWrites == 0, "Discard() + destructor nunca escriben al sink");
+	}
+
 	printf ("\n%u fallos\n", s_nErrors);
 	return s_nErrors == 0 ? 0 : 1;
 }

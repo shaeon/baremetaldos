@@ -395,6 +395,27 @@ Por hacer / propuesto:
 25. PR a Miguel Ángel con lo que le sirva.
 Futuro, proyecto aparte: el mismo frontend con DOSBox Pure.
 
+**Upstream .99-.104 (6-dic, acordado con el usuario) - HECHO, pendiente de placa.**
+Fallos que teníamos igual: (1) teclas entregadas desde la interrupción USB ->
+cola SPSC (bare_input EnqueueKeyEvent / BareInputDrainKeys, vaciada en el
+sondeo del core, el bucle de fotogramas, BareMenuTick y la ventana de SUPR);
+modificadores antes que teclas; ratón y LED con atómicos.  (2) Governor:
+BareSysInfoSetCLIActivity recibía "inactivo" y lo leía como "activo" (ramas al
+revés); cpu_max_mhz se aplicaba antes de leer el máximo del firmware (nunca
+valía); sobrecarga sostenida = 10 fotogramas en 3 s de la misma racha; etiqueta
+idle con pantalla quieta.  (3) GET_PERF_INTERFACE escribía un puntero sobre la
+estructura (fallo PXN al llamar get_time_usec).  (4) SET_GEOMETRY se leía como
+av_info (fps leído fuera de la estructura iba al ritmo).  (5) Salida limpia con
+RETRO_ENVIRONMENT_SHUTDOWN (BareThreadNoteCoreExit: return en vez de
+EmuThreadCanceled fuera del try).  (6) Audio: StopAndDeleteDevice (espera a
+que pare la DMA), PWM/I2S sólo si HDMI falla.  NO su inversión de pFree en
+BareAudioQueueFrames: nuestro kernel ya lo lee como "en cola".  (7) Presupuesto
+de fotograma desde milihercios (14268 us a 70,086 Hz).  Además: logtee Flush
+reentrante + fsync, rotación a .bak, dedup en anillo; teclas en pausa no se
+guardan (las sueltas sí); filtro del ruido GET_VARIABLE; README con inicio
+rápido sin compilar (FAT32, copiar, no grabar como imagen).  CM5/Pi 500 ya los
+teníamos.  Sin traer: su Setup, sus capturas, su Ctrl+Alt+Supr, su Bloq Mayús.
+
 **Pi 5 (usuario, 30-nov, fotos) - HECHO, pendiente de placa.**  Imagen estirada,
 duplicada y logo emborronado arriba a la izquierda: el firmware de la Pi 5 dio
 pitch 3840 para 1280 px (24 bpp) y nosotros pintamos 32 bpp; Circle no relee la

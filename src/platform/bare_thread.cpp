@@ -148,6 +148,12 @@ boolean s_bLastReasonValid = FALSE;
 // where the scheduler can keep serving it - it does not need to stop, it needs
 // to stop *working*, which is a different and much easier thing to guarantee.
 boolean s_bExiting = FALSE;
+// The core itself asked to stop (RETRO_ENVIRONMENT_SHUTDOWN: DOS's EXIT, a
+// fatal error).  By then start_dosbox () has left control->StartUp ()'s
+// try/catch and waits in its last switchThread (): an EmuThreadCanceled
+// thrown there is caught by nobody, and std::terminate () ends the board.
+// Returning lets start_dosbox () finish and the join succeed.  Upstream .103.
+boolean s_bCoreExited = FALSE;
 
 // Whose turn it is.  This is the part that took three boots to get right.
 //
@@ -365,6 +371,7 @@ boolean BareThreadExiting (void)
 void BareThreadResetForRestart (void)
 {
 	s_bExiting = FALSE;
+	s_bCoreExited = FALSE;
 	s_bAborted = FALSE;
 	s_bHandedOver = FALSE;
 	s_bEmulatorDriving = FALSE;
@@ -545,6 +552,10 @@ auto switchThread (const ThreadSwitchReason reason) -> ThreadSwitchReason
 		// condition variable that this scheduler cannot block on.
 		CScheduler::Get ()->Yield ();
 
+		if (s_bCoreExited)
+		{
+			return reason;		// outside the try/catch: see s_bCoreExited
+		}
 		throw EmuThreadCanceled ();
 	}
 
@@ -750,4 +761,10 @@ extern "C" unsigned BareThreadTakeCallBoundaries (void)
 	const unsigned n = s_nCallBoundaries;
 	s_nCallBoundaries = 0;
 	return n;
+}
+
+/// \brief RETRO_ENVIRONMENT_SHUTDOWN arrived: see s_bCoreExited.
+void BareThreadNoteCoreExit (void)
+{
+	s_bCoreExited = TRUE;
 }

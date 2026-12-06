@@ -180,6 +180,42 @@ constexpr u8 ModRightShift = 0x20;
 constexpr u8 ModRightAlt   = 0x40;
 constexpr u8 ModRightGui   = 0x80;
 
+// The USB handlers run in interrupt context (Circle calls them from the
+// transfer's completion).  Until 6-dic they delivered each key from there,
+// straight into DOSBox's keyboard callback, the menu and the hot keys - code
+// that the emulator task may be in the middle of when the interrupt comes.
+// Now they only queue the event, and BareInputDrainKeys () delivers the queue
+// at task level: from BareInputPoll (the core's input poll), the frame loop,
+// the setup menu and the boot window.  One producer (the interrupt), one
+// consumer (core 0's tasks): a lock-free ring.  From upstream .103.
+struct TKeyEvent
+{
+	unsigned nRetroKey;
+	boolean bDown;
+};
+
+constexpr unsigned KeyQueueSize = 64;		// a power of two
+TKeyEvent s_KeyQueue[KeyQueueSize] = {};
+unsigned s_nKeyHead = 0;			// written by the interrupt
+unsigned s_nKeyTail = 0;			// written by the tasks
+
+void EnqueueKeyEvent (unsigned nRetroKey, bool bDown)
+{
+	if (nRetroKey == RETROK_UNKNOWN)
+	{
+		return;
+	}
+	const unsigned nHead = __atomic_load_n (&s_nKeyHead, __ATOMIC_RELAXED);
+	const unsigned nNext = (nHead + 1u) & (KeyQueueSize - 1u);
+	if (nNext == __atomic_load_n (&s_nKeyTail, __ATOMIC_ACQUIRE))
+	{
+		return;		// full: 63 events not yet seen - a key is lost
+	}
+	s_KeyQueue[nHead].nRetroKey = nRetroKey;
+	s_KeyQueue[nHead].bDown = bDown ? TRUE : FALSE;
+	__atomic_store_n (&s_nKeyHead, nNext, __ATOMIC_RELEASE);
+}
+
 void SetModifierKeys (u8 ucModifiers)
 {
 	// Only on change.  Circle hands us a new HID report on every keyboard
@@ -206,7 +242,7 @@ void SetModifierKeys (u8 ucModifiers)
 
 	for (const auto &mod : modifiers)
 	{
-		BareDeliverKey (mod.nRetroKey, (ucModifiers & mod.ucBit) != 0);
+		EnqueueKeyEvent (mod.nRetroKey, (ucModifiers & mod.ucBit) != 0);
 	}
 
 	// AltGr arrives as right-alt on PC keyboards; DOS only has one alt and
@@ -244,26 +280,30 @@ u8 s_ucLEDState = 0;
 
 void ToggleLED (u8 ucBit)
 {
-	s_ucLEDState ^= ucBit;
-	if (s_nLEDUpdatesPending < 1000)
-	{
-		s_nLEDUpdatesPending++;		// bounded: a stuck keyboard must not
-	}					// grow this without limit
+	// Interrupt context: atomics against FlushLEDUpdates on the task side.
+	__atomic_fetch_xor (&s_ucLEDState, ucBit, __ATOMIC_RELAXED);
+	__atomic_store_n (&s_nLEDUpdatesPending, 1u, __ATOMIC_RELEASE);
 }
 
 void FlushLEDUpdates (void)
 {
-	if (s_nLEDUpdatesPending == 0 || s_pKeyboard == nullptr)
+	if (s_pKeyboard == nullptr
+	    || __atomic_exchange_n (&s_nLEDUpdatesPending, 0u, __ATOMIC_ACQ_REL) == 0)
 	{
 		return;
 	}
 
-	s_nLEDUpdatesPending = 0;
-	s_pKeyboard->SetLEDs (s_ucLEDState);
+	s_pKeyboard->SetLEDs (__atomic_load_n (&s_ucLEDState, __ATOMIC_RELAXED));
 }
 
 void KeyStatusHandler (unsigned char ucModifiers, const unsigned char RawKeys[6])
 {
+	// Modifiers first (upstream .99): Shift and a letter pressed in the same
+	// report must reach DOS as Shift, then the letter - in the other order
+	// the letter came out in lower case.
+	s_ucModifiers = ucModifiers;
+	SetModifierKeys (ucModifiers);
+
 	// Only what CHANGED since the last report (key_report.h): a key that is
 	// still held is not pressed again.  It used to be, in every report - so
 	// typing "as" with the 'a' still down when the 's' arrived gave "aas", in
@@ -272,12 +312,12 @@ void KeyStatusHandler (unsigned char ucModifiers, const unsigned char RawKeys[6]
 	barekeys::Diff (s_LastKeys, RawKeys,
 		[] (unsigned char ucUsage)
 		{
-			BareDeliverKey (UsageToRetro (ucUsage), FALSE);
+			EnqueueKeyEvent (UsageToRetro (ucUsage), FALSE);
 		},
 		[] (unsigned char ucUsage)
 		{
 			const unsigned nRetroKey = UsageToRetro (ucUsage);
-			BareDeliverKey (nRetroKey, TRUE);
+			EnqueueKeyEvent (nRetroKey, TRUE);
 
 			// The LEDs follow the lock keys.  Circle's cooked mode does
 			// this itself; raw mode (which is what gives DOS make and
@@ -307,18 +347,17 @@ void KeyStatusHandler (unsigned char ucModifiers, const unsigned char RawKeys[6]
 		}
 	}
 
-	s_ucModifiers = ucModifiers;
-	SetModifierKeys (ucModifiers);
 }
 
 void MouseStatusHandler (unsigned nButtons, int nDisplacementX, int nDisplacementY,
 			 int nWheelMove)
 {
 	// Circle's button bits: 1 = left, 2 = right, 4 = middle (same as DOS).
-	s_nMouseButtons = nButtons;
-
-	s_nMouseDX += nDisplacementX;
-	s_nMouseDY += nDisplacementY;
+	// Interrupt context too: atomics, so that a report arriving while the
+	// poll reads these is not lost (upstream .103).
+	__atomic_store_n (&s_nMouseButtons, static_cast<u32> (nButtons), __ATOMIC_RELAXED);
+	__atomic_fetch_add (&s_nMouseDX, nDisplacementX, __ATOMIC_RELAXED);
+	__atomic_fetch_add (&s_nMouseDY, nDisplacementY, __ATOMIC_RELAXED);
 
 	// Wheel: DOSBox's mouse emulation reads the wheel as buttons 4 and 5 in
 	// the emulated mouse protocol only if int 33h's wheel API is enabled.
@@ -733,9 +772,9 @@ void BareInputPoll (void)
 		}
 	}
 
-	// LED writes happen here, not in the USB handler: see the comment on
-	// s_nLEDUpdatesPending.
-	FlushLEDUpdates ();
+	// The keys queued by the USB handler, then the LED writes - both here, at
+	// task level, never in the handler.
+	BareInputDrainKeys ();
 
 	// Hand the accumulated mouse state to the core.  The core asks for it
 	// through input_cb() right after this returns, and clears our deltas as
@@ -743,19 +782,19 @@ void BareInputPoll (void)
 	// Mouse speed (boot.conf mouse_speed, the menu): scale the movement, and
 	// keep what does not make a whole step for the next poll, so that a slow
 	// setting still moves on small motions instead of rounding them away.
+	int nMouseDX = __atomic_exchange_n (&s_nMouseDX, 0, __ATOMIC_RELAXED);
+	int nMouseDY = __atomic_exchange_n (&s_nMouseDY, 0, __ATOMIC_RELAXED);
 	if (s_nMouseSpeed != 100)
 	{
-		const int nX = s_nMouseDX * static_cast<int> (s_nMouseSpeed) + s_nMouseRestX;
-		const int nY = s_nMouseDY * static_cast<int> (s_nMouseSpeed) + s_nMouseRestY;
-		s_nMouseDX = nX / 100;
-		s_nMouseDY = nY / 100;
+		const int nX = nMouseDX * static_cast<int> (s_nMouseSpeed) + s_nMouseRestX;
+		const int nY = nMouseDY * static_cast<int> (s_nMouseSpeed) + s_nMouseRestY;
+		nMouseDX = nX / 100;
+		nMouseDY = nY / 100;
 		s_nMouseRestX = nX % 100;
 		s_nMouseRestY = nY % 100;
 	}
 
-	BarePushMouse (s_nMouseDX, s_nMouseDY, s_nMouseButtons);
-	s_nMouseDX = 0;
-	s_nMouseDY = 0;
+	BarePushMouse (nMouseDX, nMouseDY, __atomic_load_n (&s_nMouseButtons, __ATOMIC_RELAXED));
 
 	// Give Circle's cooperative scheduler a chance to run the USB task.  This
 	// is what keeps the USB stack alive while the emulator is running: the
@@ -888,4 +927,17 @@ boolean BareInputCapsLock (void)
 {
 	// The LED state is the lock state: both are toggled by the same key press.
 	return (s_ucLEDState & LEDCapsLock) != 0 ? TRUE : FALSE;
+}
+
+void BareInputDrainKeys (void)
+{
+	unsigned nTail = __atomic_load_n (&s_nKeyTail, __ATOMIC_RELAXED);
+	while (nTail != __atomic_load_n (&s_nKeyHead, __ATOMIC_ACQUIRE))
+	{
+		const TKeyEvent Event = s_KeyQueue[nTail];
+		nTail = (nTail + 1u) & (KeyQueueSize - 1u);
+		__atomic_store_n (&s_nKeyTail, nTail, __ATOMIC_RELEASE);
+		BareDeliverKey (Event.nRetroKey, Event.bDown);
+	}
+	FlushLEDUpdates ();
 }

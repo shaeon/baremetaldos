@@ -167,6 +167,15 @@ static void BareLogCallback (retro_log_level level, const char *fmt, ...)
 	vsnprintf (buffer, sizeof buffer, fmt, args);
 	va_end (args);
 
+	// The core asks for every option it knows, and logs each one the frontend
+	// does not answer: forty lines of noise at every start that buried real
+	// dosbox.conf errors (upstream .103).
+	static const char s_GetVarPrefix[] = "RETRO_ENVIRONMENT_GET_VARIABLE failed for core option ";
+	if (strncmp (buffer, s_GetVarPrefix, sizeof s_GetVarPrefix - 1) == 0)
+	{
+		return;
+	}
+
 	int circleLevel;
 	switch (level)
 	{
@@ -561,7 +570,11 @@ extern "C" void BareDeliverKey (unsigned nRetroKey, boolean bDown)
 		return;
 	}
 
-	if (!s_bCoreKeyboardCallbackSet || s_CoreKeyboardCallback.callback == nullptr)
+	// Paused (Alt+Pause): keys typed meanwhile do not wait in DOS's buffer
+	// to arrive all at once when it resumes (upstream .103).  The hot keys
+	// above - Alt+Pause itself among them - still work.  Releases do go
+	// through: a key held when the pause began must not stay down in DOS.
+	if ((s_bPaused && bDown) || !s_bCoreKeyboardCallbackSet || s_CoreKeyboardCallback.callback == nullptr)
 	{
 		return;
 	}
@@ -638,6 +651,42 @@ extern "C" void BarePushMouse (int nDX, int nDY, u32 nButtons)
 	s_MouseButtons = nButtons;
 }
 
+// The core's aspect ratio as a small fraction for the video layer: the core
+// reports 4/3 for every mode that matters and 1.0 for the ones that do not,
+// so a few candidates are plenty and keep the video layer in integers.
+static void ApplySourceAspect (double fWant)
+{
+	// aspect_ratio is a double; turn it into a small fraction.  The core
+	// reports 4/3 for every mode that matters, and 1.0 for the ones that
+	// do not, so six candidates is plenty and keeps the arithmetic in the
+	// video layer in integers.
+	static const struct { unsigned nNum; unsigned nDen; } Aspects[] = {
+		{ 4, 3 }, { 16, 9 }, { 16, 10 }, { 5, 4 }, { 1, 1 },
+	};
+	if (fWant > 0.5 && fWant < 3.0)
+	{
+		unsigned nBest = 0;
+		double fBestDiff = 1.0;
+		for (unsigned n = 0; n < sizeof Aspects / sizeof Aspects[0]; n++)
+		{
+			const double fThis = static_cast<double> (Aspects[n].nNum)
+					     / static_cast<double> (Aspects[n].nDen);
+			const double fDiff = fThis > fWant ? fThis - fWant : fWant - fThis;
+			if (fDiff < fBestDiff)
+			{
+				fBestDiff = fDiff;
+				nBest = n;
+			}
+		}
+
+		if (fBestDiff < 0.02)
+		{
+			BareVideoSetSourceAspect (Aspects[nBest].nNum,
+						  Aspects[nBest].nDen);
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // environment: the core asks the host a hundred questions at start-up.
 // We answer the ones that matter and say "no" to everything else, which is
@@ -649,7 +698,6 @@ static bool BareEnvironment (unsigned cmd, void *data)
 	switch (cmd)
 	{
 	case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
-	case RETRO_ENVIRONMENT_SET_GEOMETRY:
 	{
 		// The core telling us the rate it is running at (or the geometry it
 		// just switched to).  Answering "no" here - which is what this port
@@ -678,37 +726,22 @@ static bool BareEnvironment (unsigned cmd, void *data)
 
 		BareVideoSetRefreshHz (pInfo->timing.fps);
 
-		// aspect_ratio is a double; turn it into a small fraction.  The core
-		// reports 4/3 for every mode that matters, and 1.0 for the ones that
-		// do not, so six candidates is plenty and keeps the arithmetic in the
-		// video layer in integers.
-		static const struct { unsigned nNum; unsigned nDen; } Aspects[] = {
-			{ 4, 3 }, { 16, 9 }, { 16, 10 }, { 5, 4 }, { 1, 1 },
-		};
-		double fWant = pInfo->geometry.aspect_ratio;
-		if (fWant > 0.5 && fWant < 3.0)
+		ApplySourceAspect (pInfo->geometry.aspect_ratio);
+		return true;
+	}
+
+	case RETRO_ENVIRONMENT_SET_GEOMETRY:
+	{
+		// A retro_game_geometry, NOT an av_info: until 6-dic both cases read
+		// it as the latter, and the "fps" read after the end of the struct
+		// went to the pacer (upstream .103).  Only the aspect ratio is new.
+		const retro_game_geometry *pGeom =
+			static_cast<const retro_game_geometry *> (data);
+		if (pGeom == nullptr)
 		{
-			unsigned nBest = 0;
-			double fBestDiff = 1.0;
-			for (unsigned n = 0; n < sizeof Aspects / sizeof Aspects[0]; n++)
-			{
-				const double fThis = static_cast<double> (Aspects[n].nNum)
-						     / static_cast<double> (Aspects[n].nDen);
-				const double fDiff = fThis > fWant ? fThis - fWant : fWant - fThis;
-				if (fDiff < fBestDiff)
-				{
-					fBestDiff = fDiff;
-					nBest = n;
-				}
-			}
-
-			if (fBestDiff < 0.02)
-			{
-				BareVideoSetSourceAspect (Aspects[nBest].nNum,
-							  Aspects[nBest].nDen);
-			}
+			return false;
 		}
-
+		ApplySourceAspect (pGeom->aspect_ratio);
 		return true;
 	}
 
@@ -772,8 +805,16 @@ static bool BareEnvironment (unsigned cmd, void *data)
 				nullptr,		// perf_stop
 				nullptr,		// perf_log
 			};
-			*static_cast<retro_perf_callback **> (data) =
-				const_cast<retro_perf_callback *> (&perf);
+			// The core passes a retro_perf_callback to fill in, not a
+			// pointer to a pointer: writing &perf over its first member
+			// turned get_time_usec into an address in .rodata, and the
+			// first call to it (the on-screen keyboard, on Select) was a
+			// fault (upstream .103).
+			if (data == nullptr)
+			{
+				return false;
+			}
+			*static_cast<retro_perf_callback *> (data) = perf;
 		}
 		return true;
 
@@ -827,6 +868,7 @@ static bool BareEnvironment (unsigned cmd, void *data)
 		return true;		// accepted, nothing to do
 
 	case RETRO_ENVIRONMENT_SHUTDOWN:
+		BareThreadNoteCoreExit ();	// the core is past its own try/catch
 		// DOSBox asks to quit: its shell's EXIT, or a fatal error (E_Exit).
 		// Soon after a DOS restart that is the restart failing - a new
 		// DOSBox that found something wrong as it started - and it must not

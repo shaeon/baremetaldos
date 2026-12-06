@@ -3085,8 +3085,9 @@ void BareMenuTick (void)
 	}
 
 	// USB completions may run in scheduler tasks: keep them moving while the
-	// core is not polling input.
+	// core is not polling input, and deliver what they queued.
 	CScheduler::Get ()->Yield ();
+	BareInputDrainKeys ();
 
 	const u64 nNow = BareMicros ();
 
@@ -3244,6 +3245,7 @@ boolean BareMenuBootWindow (unsigned nSeconds)
 			BareVideoBootFooter (Footer, 0x00FFFF55);
 		}
 
+		BareInputDrainKeys ();	// SUPR or F2 typed meanwhile
 		if (BareMenuActive ())
 		{
 			s_bOpenedAtBoot = true;

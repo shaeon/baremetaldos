@@ -857,10 +857,10 @@ void BareSysInfoSetMode (const char *pMode);
 void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 			      boolean bFrameChanged);
 
-/// \brief Tell the governor whether the emulator is presenting frames at all.
-///\t   FALSE means "DOS prompt": there is nothing to be slow at, so the clock
-///\t   goes to the bottom level immediately.
-void BareSysInfoSetCLIActivity (boolean bActive);
+/// \brief Tell the governor whether the emulator has stopped presenting frames
+///\t   (TRUE: nothing for over a second - a prompt, a load, a still screen):
+///\t   the clock then walks down; frames coming back move it up again.
+void BareSysInfoSetCLIActivity (boolean bIdle);
 
 /// \brief The firmware's throttling bitmask (PROPTAG_GET_THROTTLED).  It is a
 ///\t   mask, not a level: bit 0 under-voltage now, bit 1 frequency capped now,
@@ -937,6 +937,10 @@ unsigned BareThreadEmulatorYields (void);
 /// \brief Long work outside a frame (a SoundFont load): yield to the other
 ///\t   tasks - the network above all - without it counting as a stalled core.
 void BareThreadBreathe (void);
+
+/// \brief The core asked to stop (RETRO_ENVIRONMENT_SHUTDOWN): its emulator
+///\t   task must then end by returning, not by EmuThreadCanceled.
+void BareThreadNoteCoreExit (void);
 
 /// \brief TRUE while the emulator is between its last report and the next
 ///\t   time the scheduler gives it the CPU.
@@ -1090,6 +1094,12 @@ extern "C" s16 BareJoypadAxis (unsigned nPort, unsigned nIndex, unsigned nId);
 
 /// \brief The pads as a DOS joystick, from boot.conf at boot.
 void    BareInputSetPadConfig (const barepad::TConfig &Config);
+
+/// \brief Delivers the keys the USB handler queued (it runs in interrupt
+///\t   context and only queues them) and writes the keyboard's LEDs.  From
+///\t   core 0's tasks: the core's input poll, the frame loop, the setup menu
+///\t   and the boot window - whichever is running.
+void    BareInputDrainKeys (void);
 
 /// \brief One of the pad's boot.conf keys (joystick, joy_button1..4, joy_start,
 ///\t   joy_select) from the setup menu, applied at once.

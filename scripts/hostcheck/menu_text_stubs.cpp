@@ -30,6 +30,7 @@ boolean BareInputCapsLock (void) { return FALSE; }
 unsigned BareInputGamepads (void) { return 2; }
 void BareInputSetMouseSpeed (unsigned) {}
 void BareInputSetPad (const char *, const char *) {}
+void BareInputDrainKeys (void) {}
 u64 BareMicros (void) { return 123456789012ULL; }
 boolean BareMidiActive (void) { return TRUE; }
 const char *BareMidiName (void) { return "fluidsynth"; }

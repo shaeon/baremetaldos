@@ -1635,6 +1635,12 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 
 	while (!BareCoreWantsExit ())
 	{
+		// The keys the USB handler queued: here too, and not only in the
+		// core's input poll, because while the machine is paused (Alt+Pause,
+		// the menu) the core does not poll - and the key that resumes it is
+		// one of these.
+		BareInputDrainKeys ();
+
 		// Alt+Pause: do not run the emulator at all.  Everything else in
 		// this loop measures how long a frame took and how it compares to
 		// its budget; none of that means anything while the machine is
@@ -1877,19 +1883,16 @@ CStdlibApp::TShutdownMode CKernel::Run (void)
 
 				if (nMilliHz != 0)
 				{
-					// The core's rate.  Rounded up to the nearest microsecond
-					// rather than truncated, so 59.923 Hz does not become
-					// 59.99, and clamped only by the sanity ceiling above.
-					unsigned nHz = (nMilliHz + 500) / 1000;
-					if (nHz == 0)
+					// The core's rate, from the millihertz themselves: 70.086 Hz
+					// is 14268 us, not the 14286 of a rounded 70 - 18 us a
+					// frame that the sound queue paid for with a gap every few
+					// seconds (upstream .103).  Clamped by the sanity ceiling.
+					unsigned nClamped = nMilliHz < 1000u ? 1000u : nMilliHz;
+					if (nClamped > nMaxHz * 1000u)
 					{
-						nHz = 1;
+						nClamped = nMaxHz * 1000u;
 					}
-					if (nHz > nMaxHz)
-					{
-						nHz = nMaxHz;
-					}
-					nFrameMicros = (1000000 + nHz / 2) / nHz;
+					nFrameMicros = (1000000000ULL + nClamped / 2u) / nClamped;
 				}
 				else
 				{

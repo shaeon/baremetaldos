@@ -321,7 +321,8 @@ boolean s_bGovernorReady = FALSE;	// TRUE once the firmware accepted a change
 // frames" - has to be a *transition*, and it is the one that takes the board
 // from the middle level down to 600 MHz at the DOS prompt.  Starting at FALSE
 // makes that first call a no-op and leaves the prompt running at 1500.
-boolean s_bCLIActive = TRUE;		// DOS prompt on screen: nothing to run
+boolean s_bCLIActive = FALSE;		// TRUE: nothing presented for over a second (idle)
+u64 s_nOverrunSince = 0;		// when the current run of overrun frames began
 boolean s_bInTransition = FALSE;	// between level changes
 u64 s_nLevelSince = 0;			// when the current level was entered
 unsigned s_nOverrunFrames = 0;
@@ -337,6 +338,7 @@ unsigned s_nComfortFrames = 0;		// consecutive comfortable frames
 // which is why "comf" never appeared on the panel at all.
 governor::TVerdict s_nLastVerdict = governor::TVerdict::Borderline;
 unsigned s_nMaxHz = DefaultMaxHz;	// from the firmware, not assumed
+unsigned s_nUserMaxHz = 0;		// boot.conf cpu_max_mhz, 0 for none
 unsigned s_nMinHz = LowHz;
 unsigned s_nVetoCelsius = ThrottleCelsius;	// socmaxtemp= overrides
 
@@ -445,6 +447,7 @@ boolean SetLevel (unsigned nTo, const char *pReason)
 	}
 
 	s_nOverrunFrames = 0;
+	s_nOverrunSince = 0;
 	s_nComfortFrames = 0;
 
 	return bOk;
@@ -482,6 +485,15 @@ void BuildLevels (void)
 	if (s_nMinHz < LowHz)
 	{
 		s_nMinHz = LowHz;
+	}
+
+	// boot.conf's cpu_max_mhz, applied HERE, after the firmware's maximum was
+	// read: BareSysInfoSetCPUMax used to write s_nMaxHz itself, before this
+	// function read the firmware's maximum over it - the ceiling never held
+	// (upstream .103).
+	if (s_nUserMaxHz != 0 && s_nUserMaxHz < s_nMaxHz)
+	{
+		s_nMaxHz = s_nUserMaxHz > s_nMinHz ? s_nUserMaxHz : s_nMinHz;
 	}
 
 	s_Levels[0].nHz = s_nMinHz;
@@ -622,10 +634,8 @@ void BareSysInfoSetCPUMax (unsigned nMHz)
 	// A ceiling from boot.conf: the top level becomes this instead of the
 	// firmware's maximum, which is how you tell a Pi 4 in a small case to stay
 	// at 1500 without touching anything else.
-	if (nMHz >= 600 && nMHz < s_nMaxHz / 1000000)
-	{
-		s_nMaxHz = nMHz * 1000000;
-	}
+	// Remembered here, applied in BuildLevels () (see there).
+	s_nUserMaxHz = nMHz >= 600 ? nMHz * 1000000u : 0u;
 }
 
 void BareSysInfoSetPerformance (void)
@@ -730,9 +740,14 @@ void BareSysInfoSetPerformance (void)
 	}
 }
 
-void BareSysInfoSetCLIActivity (boolean bActive)
+// The argument is "IDLE": the kernel passes "nothing presented for over a
+// second".  Until 6-dic it was named bActive and read that way, so the two
+// branches ran the wrong way round: going quiet put the clock in the middle
+// level, and frames coming back stepped it down.  The tick already read
+// s_bCLIActive as "idle" (it steps down while it is set).  Upstream .103.
+void BareSysInfoSetCLIActivity (boolean bIdle)
 {
-	if (!s_bGovernorReady || bActive == s_bCLIActive)
+	if (!s_bGovernorReady || bIdle == s_bCLIActive)
 	{
 		return;
 	}
@@ -741,9 +756,9 @@ void BareSysInfoSetCLIActivity (boolean bActive)
 	// the *previous* level is what has to be judged.
 	const u64 nWasAtLevelFor = NowMicros () - s_nLevelSince;
 
-	s_bCLIActive = bActive;
+	s_bCLIActive = bIdle;
 
-	if (bActive)
+	if (!bIdle)
 	{
 		// A game (or anything) is presenting frames again: go to the middle
 		// level and let the frame timings argue for the rest.
@@ -767,7 +782,7 @@ void BareSysInfoSetCLIActivity (boolean bActive)
 
 		if (bWasIdleLongEnough)
 		{
-			SetLevel (s_nLevels > 2 ? 1 : 0, "prompt de DOS");
+			SetLevel (s_nLevels > 2 ? 1 : 0, "vuelve la imagen");
 		}
 	}
 	else
@@ -794,6 +809,7 @@ void BareSysInfoSetCLIActivity (boolean bActive)
 		// called on every frame and this one only when the flag flips (see
 		// the long note there - a single step down was the whole fault).
 		s_nOverrunFrames = 0;
+		s_nOverrunSince = 0;
 		s_nComfortFrames = 0;
 	}
 }
@@ -815,7 +831,9 @@ const char *BareSysInfoGovernorState (void)
 	//   comf  comfortable: there is room, the governor may step down
 	// Before .65f only idle/busy existed, and "busy over3614" was the panel
 	// saying "climbing" about a machine that had nowhere left to climb.
-	const char *pState = governor::Label (s_bCLIActive,
+	// "idle" also for a picture unchanged for ten seconds (the tick steps
+	// down then too, so the panel should not say "busy").
+	const char *pState = governor::Label (s_bCLIActive || governor::IsIdleAfter (s_nStillFrames),
 					     s_nLevel + 1 >= s_nLevels,
 					     s_nLastVerdict);
 
@@ -908,6 +926,7 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 		if (governor::IsIdleAfter (s_nStillFrames))
 		{
 			s_nOverrunFrames = 0;   // a picture that has not changed in 10 s is not work
+			s_nOverrunSince = 0;
 
 			if (s_nLevel > 0 && NowMicros () - s_nLevelSince >= IdleStepMicros
 			    && governor::MayStepDown (NowMicros (), s_nWarmUntil, s_nNoDownUntil))
@@ -1022,6 +1041,10 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 
 	if (Verdict == governor::TVerdict::Overrun)
 	{
+		if (s_nOverrunFrames == 0)
+		{
+			s_nOverrunSince = NowMicros ();
+		}
 		if (s_nOverrunFrames < 0xFFFF)
 		{
 			s_nOverrunFrames++;
@@ -1035,6 +1058,7 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 			s_nComfortFrames++;
 		}
 		s_nOverrunFrames = 0;
+		s_nOverrunSince = 0;
 	}
 	else
 	{
@@ -1047,10 +1071,16 @@ void BareSysInfoGovernorTick (unsigned nFrameMicros, unsigned nBudgetMicros,
 	// "120 slow frames" can take ten seconds to arrive; and elapsed time alone
 	// would escalate a machine that is comfortably idle.  Together they say "it
 	// has been over budget for a while", which is the thing worth acting on.
-	const u64 nElapsed = NowMicros () - s_nLevelSince;
+	//
+	// Upstream .103: the three seconds counted from the LEVEL's start, so a
+	// single slow frame after three seconds at a level was "sustained".  Now
+	// it is ten slow frames over three seconds of the same run.
+	const u64 nNowOverrun = NowMicros ();
+	const u64 nElapsed = nNowOverrun - s_nLevelSince;
 	const boolean bSustainedOverrun =
 		s_nOverrunFrames >= EscalateFrames
-		|| (s_nOverrunFrames != 0 && nElapsed >= 3000000);
+		|| (s_nOverrunFrames >= 10 && s_nOverrunSince != 0
+		    && nNowOverrun - s_nOverrunSince >= 3000000);
 
 	// ---------------------------------------------------------------------
 	// .58: why it never came down, and what the rule is now
