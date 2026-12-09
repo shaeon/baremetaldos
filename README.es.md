@@ -110,7 +110,8 @@ Probado en una **Raspberry Pi 400** con una pantalla HDMI de 1080p.
    abre el SETUP; **Ctrl+F9** apaga con seguridad antes de cortar la corriente.
 
 Las versiones siguientes se instalan desde el propio SETUP (Sistema,
-Actualización), que conserva tu configuración y no toca `dos/`.
+Actualización), que conserva tu configuración y no toca `dos/`. Lo que cambia
+en cada versión está en [CHANGELOG.es.md](CHANGELOG.es.md).
 
 ## Inicio rápido (compilando)
 

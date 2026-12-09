@@ -12,6 +12,16 @@ Repositorio: fork `github.com/shaeon/baremetaldos` (de `mmoroca/baremetaldos`),
 rama `main`.  Entrega: bundle `git bundle create ... <base>..shaeon-main`, que el
 usuario aplica con `git fetch <bundle> shaeon-main && git merge --ff-only FETCH_HEAD`.
 
+## Releases
+
+- 0.80 (9-dic): primera release publicada. `CHANGELOG.md` (inglés) y
+  `CHANGELOG.es.md` (español), entrada nueva al principio en cada versión.
+  Notas de la release bilingües aparte (RELEASE_vX.YY.md, no van al repo).
+- Siguiente versión: subir `BMDOS_VERSION` (+0.01), cambiar el título "Sin
+  publicar" de los dos CHANGELOG por la versión y fecha, commit, push,
+  etiqueta `vX.YY`, publicar el borrador que crea Actions.  La 0.81 sirve
+  además para probar el actualizador en placa (F4).
+
 ## Hecho (en `main` del fork)
 
 1. MIDI en el núcleo 1 (Munt + FluidSynth), ganancia, diagnóstico en el panel.

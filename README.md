@@ -109,7 +109,8 @@ Tested on a **Raspberry Pi 400** with a 1080p HDMI panel.
    the SETUP; **Ctrl+F9** shuts down safely before you cut the power.
 
 Later versions install from the SETUP itself (Sistema, Actualización), which
-keeps your configuration and never touches `dos/`.
+keeps your configuration and never touches `dos/`. What changes in each version
+is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start (building)
 
