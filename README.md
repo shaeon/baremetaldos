@@ -75,8 +75,8 @@ all of them:
 | `RASPPI` | Boards | Kernel image |
 |---|---|---|
 | `3` | Pi 3, Pi 3+, Zero 2 W | `kernel8.img` |
-| `4` | **default**: Pi 4, Pi 400, CM4, CM5 | `kernel8-rpi4.img` |
-| `5` | Pi 5 | `kernel_2712.img` |
+| `4` | **default**: Pi 4, Pi 400, CM4 | `kernel8-rpi4.img` |
+| `5` | Pi 5, Pi 500, CM5 | `kernel_2712.img` |
 
 The minimum is a board with 1 GB of RAM; 2 GB or more is comfortable, because the
 frame buffer and the emulator's memory come out of the same pool.
@@ -555,6 +555,18 @@ pressed in. Defaults `a`, `b`, `x`, `y`. `joy_start` and `joy_select` are the ke
 Start and Select press (`enter` and `esc` by default; also `none`, `space`, `tab`,
 `f1`, `ctrl`, `alt`, `shift`, `p`, `y`, `n`). The menu (Win+F12, Entrada) changes
 all of it at once.
+
+With `2axis`, buttons 3 and 4 fire buttons 1 and 2 as well, so on a pad with four
+face buttons any of them fires; the shoulders and triggers that are not DOS
+buttons click the emulated mouse. With `4axis` those do nothing, so that a
+flight simulator gets no stray clicks.
+
+Circle knows the layout of Xbox, PlayStation, Switch Pro and 8BitDo pads. Any
+other USB pad (the common USB SNES pads among them) reports its buttons in its
+own order and its d-pad as axes or as a hat: BM-DOS takes HID buttons 1-6 as `a`
+`b` `x` `y` `lb` `rb`, and Select and Start as buttons 7-8 on an 8-button pad or
+9-10 on a larger one. If they come out swapped, `joy_button1..4` put them right.
+The log says which kind each pad is (`known` or `generic HID`).
 
 ### What is deliberately *not* in `boot.conf`
 

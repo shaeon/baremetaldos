@@ -21,6 +21,23 @@ usuario aplica con `git fetch <bundle> shaeon-main && git merge --ff-only FETCH_
   publicar" de los dos CHANGELOG por la versión y fecha, commit, push,
   etiqueta `vX.YY`, publicar el borrador que crea Actions.  La 0.81 sirve
   además para probar el actualizador en placa (F4).
+- Notas de la release: el enlace al español tiene que llevar la URL completa
+  de la etiqueta y un ancla explícita sin tilde (GitHub añade `user-content-`
+  a los id de los títulos y el `#español` relativo no funciona):
+  `*[Versión en español más abajo](https://github.com/shaeon/baremetaldos/releases/tag/vX.YY#espanol)*`
+  y, antes de `## Español`, `<a name="espanol"></a>`.
+
+## Upstream .105 (12-dic)
+
+8714a66 "Fix USB gamepad support (Xbox/HID) and boot_log=off".  Traído: los
+mandos genéricos (botones en bruto desde el bit 0 + hat; pad_map.h
+FromGeneric/HatBits/Normalize, GetProperties en ScanGamepads), en 2 ejes los
+botones 3/4 disparan 1/2, en 4 ejes sin clics de ratón por los hombros, la CM5
+en la fila de la Pi 5 del README.  No traído: joysticktype leído de dosbox.conf
+(lo nuestro va en boot.conf/menú y el core reescribe esa línea), loglevel=0
+con boot_log=off (vaciaría bmdos.log; nuestra pantalla ya no muestra el log de
+Circle), su Setup y sus capturas.  El resto del commit (puerto como joystick,
+vkbd_enabled=false) ya lo teníamos desde el 15-nov.
 
 ## Hecho (en `main` del fork)
 

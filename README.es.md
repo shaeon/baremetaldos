@@ -74,8 +74,8 @@ mismo árbol de fuentes cubre todas:
 | `RASPPI` | Placas | Imagen del núcleo |
 |---|---|---|
 | `3` | Pi 3, Pi 3+, Zero 2 W | `kernel8.img` |
-| `4` | **por defecto**: Pi 4, Pi 400, CM4, CM5 | `kernel8-rpi4.img` |
-| `5` | Pi 5 | `kernel_2712.img` |
+| `4` | **por defecto**: Pi 4, Pi 400, CM4 | `kernel8-rpi4.img` |
+| `5` | Pi 5, Pi 500, CM5 | `kernel_2712.img` |
 
 El mínimo es una placa con 1 GB de RAM; 2 GB o más es cómodo, porque el
 framebuffer y la memoria del emulador salen del mismo montón.
@@ -561,6 +561,19 @@ pulsados. Por defecto `a`, `b`, `x`, `y`. `joy_start` y `joy_select` son la tecl
 que pulsan Start y Select (`enter` y `esc` por defecto; también `none`, `space`,
 `tab`, `f1`, `ctrl`, `alt`, `shift`, `p`, `y`, `n`). El menú (Win+F12, Entrada) lo
 cambia todo al momento.
+
+Con `2axis`, los botones 3 y 4 disparan también el 1 y el 2, así que en un mando
+con cuatro botones frontales dispara cualquiera; los hombros y gatillos que no son
+botón de DOS hacen clic con el ratón emulado. Con `4axis` no hacen nada, para que
+un simulador de vuelo no reciba clics sueltos.
+
+Circle conoce la disposición de los mandos de Xbox, PlayStation, Switch Pro y
+8BitDo. Cualquier otro mando USB (entre ellos los típicos de SNES por USB) da sus
+botones en su propio orden y la cruceta como ejes o como hat: BM-DOS toma los
+botones HID 1 a 6 como `a` `b` `x` `y` `lb` `rb`, y Select y Start como los
+botones 7-8 en un mando de 8 botones o 9-10 en uno mayor. Si salen cambiados,
+`joy_button1..4` los ponen en su sitio. El registro dice de qué tipo es cada mando
+(`known` o `generic HID`).
 
 ### Lo que deliberadamente **no** está en `boot.conf`
 

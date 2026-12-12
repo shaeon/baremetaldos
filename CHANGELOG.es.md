@@ -9,6 +9,20 @@ Leyenda: **Nuevo**, **Cambiado**, **Corregido**. La numeración es la del fork
 (fichero `BMDOS_VERSION`), no la de BM-DOS original de
 [@mmoroca](https://github.com/mmoroca), que va por fechas.
 
+## Sin publicar
+
+- **Corregido**: los mandos USB que Circle no conoce (los típicos de SNES por
+  USB y cualquier mando HID genérico). Sus botones salían cambiados o no hacían
+  nada, y una cruceta que llega como hat no hacía nada. Ahora los botones se
+  leen en el orden HID (1 a 6 como A, B, X, Y, LB y RB; Select y Start según el
+  número de botones) y el hat es la cruceta. El registro dice si cada mando es
+  `known` (conocido) o `generic HID`. Tomado de la .105 de @mmoroca.
+- **Cambiado**: con el joystick de 2 ejes, los botones 3 y 4 disparan también
+  el 1 y el 2, así que dispara cualquier botón frontal. Con 4 ejes, los hombros
+  y gatillos que no son botón de DOS ya no hacen clic con el ratón emulado.
+- **Corregido**: el README ponía la CM5 con la Pi 4, pero usa el kernel de la
+  Pi 5.
+
 ## 0.80 (9 de diciembre de 2026)
 
 Primera versión publicada del fork. Parte de BM-DOS 2026-11-10.78 de

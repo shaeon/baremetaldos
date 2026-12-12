@@ -33,7 +33,9 @@ int main (void)
 	Expect (RetroBits (CircleA, C) == (1u << RetroB),
 		"A (abajo) enciende el bit B de libretro, que el core lee como botón 1");
 	Expect (RetroBits (CircleB, C) == (1u << RetroA), "B (derecha) es el botón 2");
-	Expect (RetroBits (CircleX, C) == 0, "con 2 ejes, X no es nada (no hay botón 3)");
+	Expect (RetroBits (CircleX, C) == (1u << RetroB),
+		"con 2 ejes, X (el botón 3) pulsa también el 1");
+	Expect (RetroBits (CircleY, C) == (1u << RetroA), "e Y (el botón 4) el 2");
 	{
 		TConfig C4 = C;
 		C4.Type = Type4Axis;
@@ -42,6 +44,21 @@ int main (void)
 	}
 	Expect (RetroBits (CircleLB | CircleRT, C) == ((1u << RetroL) | (1u << RetroR2)),
 		"los hombros que no son botón de DOS conservan su bit (clics del ratón del core)");
+	{
+		TConfig C4 = C;
+		C4.Type = Type4Axis;
+		Expect (RetroBits (CircleLB | CircleRT, C4) == 0,
+			"con 4 ejes, los hombros que no son botón de DOS no hacen clic de ratón");
+		Expect (RetroBits (CircleStart, C4) == (1u << RetroStart), "pero Start sigue llegando");
+		Expect (RetroBits (CircleX, C4) == (1u << RetroY),
+			"y con 4 ejes X es solo el botón 3, no el 1");
+	}
+	{
+		TConfig L = C;
+		Expect (Apply (&L, "joy_button3", "lb"), "joy_button3 = lb se acepta");
+		Expect (RetroBits (CircleLB, L) == (1u << RetroB),
+			"con 2 ejes, LB como botón 3 dispara el 1 y deja de ser clic de ratón");
+	}
 	Expect (RetroBits (CircleStart | CircleSelect, C) == ((1u << RetroStart) | (1u << RetroSelect)),
 		"Start y Select llegan como tales (el core los convierte en teclas)");
 	Expect (RetroBits (CircleUp | CircleLeft, C) == 0, "la cruceta no sale como bits");
@@ -63,6 +80,37 @@ int main (void)
 	Expect (StickY (0, CircleUp) == -32768 && StickY (0, CircleDown) == 32767, "y del eje Y");
 	Expect (StickX (12000, CircleLeft) == 12000, "el stick movido manda sobre la cruceta");
 	Expect (StickY (0, 0) == 0, "nada pulsado: centro");
+
+	// Pads Circle does not know: raw buttons from bit 0, and hats
+	Expect (FromGeneric (1u << 0, 10) == CircleA && FromGeneric (1u << 3, 10) == CircleY,
+		"genérico: los botones 0 a 3 son A, B, X e Y");
+	Expect (FromGeneric ((1u << 4) | (1u << 5), 10) == (CircleLB | CircleRB),
+		"genérico: 4 y 5 son LB y RB");
+	Expect (FromGeneric ((1u << 6) | (1u << 7), 8) == (CircleSelect | CircleStart),
+		"genérico de 8 botones (iBuffalo): 6 Select y 7 Start");
+	Expect (FromGeneric ((1u << 8) | (1u << 9), 10) == (CircleSelect | CircleStart),
+		"genérico de 10 botones (DragonRise): 8 Select y 9 Start");
+	Expect (FromGeneric ((1u << 6) | (1u << 7), 12) == (CircleLT | CircleRT),
+		"genérico de 12: 6 y 7 son LT y RT");
+	Expect (FromGeneric ((1u << 10) | (1u << 11), 12) == (CircleL3 | CircleR3),
+		"genérico de 12: 10 y 11 son L3 y R3");
+	Expect (FromGeneric (1u << 12, 13) == 0, "genérico: lo que pasa de 12 no es nada");
+	Expect (HatBits (0) == CircleUp && HatBits (2) == CircleRight
+		&& HatBits (4) == CircleDown && HatBits (6) == CircleLeft,
+		"hat: 0 arriba, 2 derecha, 4 abajo, 6 izquierda");
+	Expect (HatBits (3) == (CircleRight | CircleDown) && HatBits (7) == (CircleLeft | CircleUp),
+		"hat: las diagonales");
+	Expect (HatBits (8) == 0 && HatBits (15) == 0 && HatBits (-1) == 0, "hat: centro (nulo)");
+	Expect (Normalize (true, 17, CircleA | CircleStart, 0, -1) == (CircleA | CircleStart),
+		"conocido: los bits pasan tal cual");
+	Expect (Normalize (false, 10, (1u << 2) | (1u << 9), 1, 6) == (CircleX | CircleStart | CircleLeft),
+		"genérico con hat: X, Start y la cruceta a la izquierda");
+	Expect (Normalize (true, 17, CircleUp, 1, 4) == CircleUp,
+		"si los bits ya traen la cruceta, el hat no se suma");
+	Expect (RetroBits (Normalize (false, 10, 1u << 2, 0, -1), C) == (1u << RetroB),
+		"SNES genérico con 2 ejes: el tercer botón también dispara (botón 1)");
+	Expect (StickX (0, Normalize (false, 8, 0, 1, 2)) == 32767,
+		"un hat a la derecha mueve el stick de DOS al tope");
 
 	// Parsing
 	{

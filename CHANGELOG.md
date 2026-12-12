@@ -9,6 +9,19 @@ Legend: **New**, **Changed**, **Fixed**. The numbering is the fork's own (the
 `BMDOS_VERSION` file), not that of the original BM-DOS by
 [@mmoroca](https://github.com/mmoroca), which goes by date.
 
+## Unreleased
+
+- **Fixed**: USB pads that Circle does not know (the common USB SNES pads, and
+  any generic HID pad): their buttons came out wrong or did nothing, and a d-pad
+  reported as a hat did nothing. Their buttons are now read in HID order (1-6 as
+  A, B, X, Y, LB, RB; Select and Start by the number of buttons) and the hat is
+  the d-pad. The log says whether each pad is `known` or `generic HID`. From
+  @mmoroca's .105.
+- **Changed**: with the 2-axis joystick, buttons 3 and 4 fire buttons 1 and 2
+  as well, so any face button fires. With 4 axes, the shoulders and triggers
+  that are not DOS buttons no longer click the emulated mouse.
+- **Fixed**: the README put the CM5 with the Pi 4; it takes the Pi 5's kernel.
+
 ## 0.80 (9 December 2026)
 
 First published version of the fork. It starts from @mmoroca's BM-DOS

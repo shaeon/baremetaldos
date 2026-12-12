@@ -786,8 +786,8 @@ void DefineSettings (void)
 		{
 			"Qué botón del mando es el botón 1 del joystick, el de disparar en casi todos los juegos.",
 			"Qué botón del mando es el botón 2 del joystick.",
-			"Qué botón del mando es el botón 3 (sólo con el joystick de 4 ejes).",
-			"Qué botón del mando es el botón 4 (sólo con el joystick de 4 ejes).",
+			"Qué botón del mando es el botón 3. Con el joystick de 2 ejes dispara el botón 1.",
+			"Qué botón del mando es el botón 4. Con el joystick de 2 ejes dispara el botón 2.",
 		};
 		for (unsigned i = 0; i < 4; i++)
 		{

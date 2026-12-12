@@ -28,6 +28,19 @@
 // Start and Select become keys (the core's pad0_map_start / _select options,
 // answered by the frontend): Intro and Esc unless boot.conf says otherwise.
 //
+// With a 2-axis joystick, buttons 3 and 4 also press 1 and 2 (12-dic, from
+// upstream .105): there is no button 3 or 4 for them to be, and on a USB SNES
+// pad, whose makers do not agree on which face button is which, any of the
+// four then fires.  With 4 axes the shoulders and triggers that are not DOS
+// buttons send nothing: the core would turn them into mouse clicks.
+//
+// Generic pads.  Circle names the buttons (A, Start, the d-pad...) only for the
+// pads it knows - Xbox, PlayStation, Switch Pro, 8BitDo.  Any other HID pad
+// (CUSBGamePadStandardDevice) gives its buttons raw, from bit 0, and its d-pad
+// on the first two axes or as a hat.  FromGeneric() turns those into the named
+// bits, so everything below and the whole configuration work the same for
+// both kinds; HatBits() turns a hat into d-pad bits.
+//
 // Names are the positions on an Xbox or PlayStation pad, which is also how
 // Circle names them: A = Cross = the bottom one, B = Circle = the right one,
 // X = Square = the left one, Y = Triangle = the top one.
@@ -84,6 +97,9 @@ constexpr unsigned CircleUp     = 1u << 15;
 constexpr unsigned CircleRight  = 1u << 16;
 constexpr unsigned CircleDown   = 1u << 17;
 constexpr unsigned CircleLeft   = 1u << 18;
+
+/// The d-pad bits together.
+constexpr unsigned CircleDpad = CircleUp | CircleRight | CircleDown | CircleLeft;
 
 /// The Circle bit of each TButton.
 constexpr unsigned CircleBit[BtnCount] =
@@ -255,6 +271,89 @@ inline bool Apply (TConfig *pConfig, const char *pKey, const char *pValue)
 	return false;
 }
 
+/// A standard 8-way HID hat (0 = up, then clockwise to 7 = up-left; anything
+/// else, the "null" position, is centred) as Circle's d-pad bits.
+inline unsigned HatBits (int nHat)
+{
+	switch (nHat)
+	{
+	case 0: return CircleUp;
+	case 1: return CircleUp | CircleRight;
+	case 2: return CircleRight;
+	case 3: return CircleRight | CircleDown;
+	case 4: return CircleDown;
+	case 5: return CircleDown | CircleLeft;
+	case 6: return CircleLeft;
+	case 7: return CircleLeft | CircleUp;
+	default: return 0;
+	}
+}
+
+/// The raw buttons of a pad Circle does not know (bit 0 = HID button 1), as
+/// Circle's named bits.  The first six are the face buttons and shoulders in
+/// the order nearly every pad reports them; where Select and Start are depends
+/// on how many buttons there are - the same layouts SDL's controller database
+/// lists for the common USB SNES pads:
+///   8 buttons (iBuffalo and the like): 6 Select, 7 Start
+///   more (DragonRise "USB Gamepad", PC pads): 6 LT, 7 RT, 8 Select, 9 Start,
+///   10 L3, 11 R3
+/// A pad that does it differently is put right with joy_button1..4.
+inline unsigned FromGeneric (unsigned nRaw, unsigned nButtons)
+{
+	static constexpr unsigned First[6] =
+	{
+		CircleA, CircleB, CircleX, CircleY, CircleLB, CircleRB
+	};
+	static constexpr unsigned Eight[2] = { CircleSelect, CircleStart };
+	static constexpr unsigned More[6] =
+	{
+		CircleLT, CircleRT, CircleSelect, CircleStart, CircleL3, CircleR3
+	};
+
+	unsigned nBits = 0;
+	for (unsigned i = 0; i < 6; i++)
+	{
+		if (nRaw & (1u << i))
+		{
+			nBits |= First[i];
+		}
+	}
+	if (nButtons <= 8)
+	{
+		for (unsigned i = 0; i < 2; i++)
+		{
+			if (nRaw & (1u << (6 + i)))
+			{
+				nBits |= Eight[i];
+			}
+		}
+	}
+	else
+	{
+		for (unsigned i = 0; i < 6; i++)
+		{
+			if (nRaw & (1u << (6 + i)))
+			{
+				nBits |= More[i];
+			}
+		}
+	}
+	return nBits;
+}
+
+/// One report of a pad as Circle's named bits: as it came for a pad Circle
+/// knows, through FromGeneric() for any other; and a hat, if the pad has one,
+/// as the d-pad when the d-pad bits say nothing.
+inline unsigned Normalize (bool bKnown, unsigned nButtons, unsigned nRaw, int nHats, int nHat0)
+{
+	unsigned nBits = bKnown ? nRaw : FromGeneric (nRaw, nButtons);
+	if (nHats > 0 && (nBits & CircleDpad) == 0)
+	{
+		nBits |= HatBits (nHat0);
+	}
+	return nBits;
+}
+
 /// Circle's button mask -> libretro's pad bits, as dosbox-core will read them.
 /// The d-pad is not in the result: see DpadX/DpadY.
 inline unsigned RetroBits (unsigned nCircle, const TConfig &Config)
@@ -277,11 +376,36 @@ inline unsigned RetroBits (unsigned nCircle, const TConfig &Config)
 		}
 	}
 
-	for (unsigned b = BtnLB; b < BtnCount; b++)
+	// 2 axes: buttons 3 and 4 press 1 and 2 as well (see the top of the file).
+	if (Config.Type != Type4Axis)
 	{
-		if (!bUsed[b] && OwnRetroBit[b] >= 0 && (nCircle & CircleBit[b]))
+		for (unsigned i = 2; i < 4; i++)
 		{
-			nBits |= 1u << static_cast<unsigned> (OwnRetroBit[b]);
+			const TButton Button = Config.DosButton[i];
+			if (Button == BtnNone || Button >= BtnCount)
+			{
+				continue;
+			}
+			bUsed[Button] = true;
+			if (nCircle & CircleBit[Button])
+			{
+				nBits |= 1u << DosButtonRetroBit[i - 2];
+			}
+		}
+	}
+
+	// The shoulders and triggers keep their own bits - the clicks of the
+	// core's emulated mouse - but only with 2 axes, where the right stick is
+	// that mouse.  With 4 axes the right stick is the joystick's second pair
+	// of axes, and a click from a shoulder would only get in the way.
+	if (Config.Type != Type4Axis)
+	{
+		for (unsigned b = BtnLB; b < BtnCount; b++)
+		{
+			if (!bUsed[b] && OwnRetroBit[b] >= 0 && (nCircle & CircleBit[b]))
+			{
+				nBits |= 1u << static_cast<unsigned> (OwnRetroBit[b]);
+			}
 		}
 	}
 

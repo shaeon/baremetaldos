@@ -411,6 +411,7 @@ unsigned s_nPads = 0;
 u32 s_nPadCircle[MaxPads] = {};
 int s_nPadAxis[MaxPads][4] = {};	// -32768..32767, in order X, Y, X2, Y2
 unsigned s_nPadDevice[MaxPads] = {};	// Circle's number for it, minus one
+bool s_bPadKnown[MaxPads] = {};		// Circle knows its layout (Xbox, PS...)
 unsigned s_nPadLastInput = 0;		// for the one-time "this pad works" log
 
 barepad::TConfig s_PadConfig = barepad::Defaults ();
@@ -510,12 +511,15 @@ void GamePadStatusHandler (unsigned nDeviceIndex, const TGamePadState *pState)
 		return;		// a pad we did not take (a third one)
 	}
 
-	// The buttons as they came, d-pad included: what each one is to DOS is
-	// pad_map.h's business, when the core asks (BareJoypadBits).  Circle's DS4
-	// driver already folds the hat into these bits (usbgamepadps4.cpp); a pad
-	// that only reports a hat would need it decoded here, which no pad tried
-	// so far has needed.
-	s_nPadCircle[nSlot] = pState->buttons;
+	// The buttons as Circle's named bits, d-pad included: as they came for a
+	// pad Circle knows, translated for a generic HID pad, whose buttons come
+	// raw from bit 0, and with a hat as the d-pad (pad_map.h, Normalize).
+	// What each one is to DOS is decided when the core asks (BareJoypadBits).
+	s_nPadCircle[nSlot] = barepad::Normalize (s_bPadKnown[nSlot],
+						  static_cast<unsigned> (pState->nbuttons),
+						  static_cast<unsigned> (pState->buttons),
+						  pState->nhats,
+						  pState->nhats > 0 ? pState->hats[0] : -1);
 
 	// Axes: left stick first, then right.  Frame of reference is already
 	// what libretro expects (X right, Y down), because that is the sign the
@@ -570,6 +574,7 @@ void ScanGamepads (void)
 		}
 
 		s_nPadDevice[s_nPads] = nIndex - 1;	// what the status handler gets
+		s_bPadKnown[s_nPads] = (pPad->GetProperties () & GamePadPropertyIsKnown) != 0;
 		s_pPads[s_nPads++] = pPad;
 		pPad->RegisterStatusHandler (GamePadStatusHandler);
 
@@ -578,8 +583,8 @@ void ScanGamepads (void)
 		// not, and then no amount of input mapping will help.
 		const TGamePadState *pInit = pPad->GetInitialState ();
 		CLogger::Get ()->Write (FromInput, LogNotice,
-					"USB gamepad attached as %s (%d axes, %d hats, %d buttons)",
-					Name,
+					"USB gamepad attached as %s, %s (%d axes, %d hats, %d buttons)",
+					Name, s_bPadKnown[s_nPads - 1] ? "known" : "generic HID",
 					pInit != nullptr ? pInit->naxes : 0,
 					pInit != nullptr ? pInit->nhats : 0,
 					pInit != nullptr ? pInit->nbuttons : 0);
